@@ -16,7 +16,7 @@ from companion.assistant.proposer import Context, Proposer, Understanding
 from companion.core.config import get_settings
 from companion.core.errors import ModelUnavailable
 from companion.main import build_client, build_proposer
-from evals.cases import AGENT, CONTEXT, HARDER, NEEDS_A_QUESTION, UNDERSTOOD, facts
+from evals.cases import AGENT, CONTEXT, HARDER, MEMORY, NEEDS_A_QUESTION, UNDERSTOOD, facts
 
 Check = Callable[[Understanding], bool]
 Case = tuple[str, Check, Context]
@@ -44,6 +44,7 @@ SETS: dict[str, list[Case]] = {
         )
         for case in AGENT
     ],
+    "memory": MEMORY,
 }
 
 

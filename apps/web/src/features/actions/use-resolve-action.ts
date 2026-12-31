@@ -18,6 +18,7 @@ export async function resolveAction(queryClient: QueryClient, actionId: string, 
       })),
     );
     void queryClient.invalidateQueries({ queryKey: queryKeys.planner });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.memory });
     return action;
   } catch (error) {
     // The action may have been settled in another tab, so show its real state.

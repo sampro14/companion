@@ -8,8 +8,15 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
-from companion.actions.payloads import Proposal, ProposeCreateEvent, ProposeMoveEvent, SetReminder
-from companion.actions.policy import check_move, check_time
+from companion.actions.payloads import (
+    AddTask,
+    Proposal,
+    ProposeCreateEvent,
+    ProposeMoveEvent,
+    ProposeRemember,
+    SetReminder,
+)
+from companion.actions.policy import check_due_date, check_move, check_time
 from companion.assistant.proposer import Context, EventRef, Step
 from companion.core.errors import PolicyViolation
 
@@ -34,6 +41,7 @@ class Plan:
         self._events = {event.id: event for event in context.events}
         self.proposals: list[Proposal] = []
         self.steps: list[Step] = []
+        self.answer: str | None = None
 
     def add(self, proposal: Proposal) -> Refusal | None:
         """Accept a proposal, or say why not."""
@@ -80,6 +88,27 @@ class Plan:
             for task in self._context.tasks
         ]
 
+    def answer_from_memory(self, fact_ids: list[uuid.UUID], answer: str) -> Refusal | None:
+        """Accept an answer only if it names saved facts, and say when they were saved."""
+        known = {fact.id: fact for fact in self._context.facts}
+        facts = [known[i] for i in dict.fromkeys(fact_ids) if i in known]
+        if not facts or len(facts) < len(set(fact_ids)):
+            return Refusal("That isn't in memory.")
+        for fact in facts:
+            self._note(Step(f"From your memory: “{fact.text}”"))
+        newest = max(facts, key=lambda f: f.edited_at or f.saved_at)
+        source = "You changed this" if newest.edited_at else "You told me"
+        when = self._how_long_ago(newest.edited_at or newest.saved_at)
+        answer = answer.strip()
+        stop = "" if answer.endswith((".", "!", "?", "।")) else "."
+        self.answer = f"{answer}{stop} {source} {when}."
+        return None
+
+    def _how_long_ago(self, at: datetime) -> str:
+        day = at.astimezone(self._context.zone).date()
+        days = (self._context.local_now.date() - day).days
+        return {0: "today", 1: "yesterday"}.get(days, f"on {format_day(day)}")
+
     def _note(self, step: Step) -> None:
         if step not in self.steps:
             self.steps.append(step)
@@ -118,7 +147,10 @@ class Plan:
     def _check(self, proposal: Proposal) -> EventRef | None:
         """Raise PolicyViolation, or return the calendar slot the proposal would take."""
         now = self._context.now
-        if isinstance(proposal, SetReminder):
+        if isinstance(proposal, AddTask):
+            if proposal.due_on:
+                check_due_date(proposal.due_on, self._context.local_now.date())
+        elif isinstance(proposal, SetReminder):
             check_time(proposal.remind_at, now)
         elif isinstance(proposal, ProposeCreateEvent):
             check_time(proposal.starts_at, now)
@@ -132,6 +164,12 @@ class Plan:
             check_time(proposal.new_starts_at, now)
             ends_at = proposal.new_starts_at + (event.ends_at - event.starts_at)
             return EventRef(event.id, event.title, proposal.new_starts_at, ends_at)
+        elif isinstance(proposal, ProposeRemember):
+            known = {fact.id for fact in self._context.facts}
+            if proposal.replaces and proposal.replaces not in known:
+                raise PolicyViolation("I couldn't find the saved fact to correct.")
+            if any(f.text.casefold() == proposal.text.casefold() for f in self._context.facts):
+                raise PolicyViolation("I already remember that.")
         return None
 
     def _refuse_clash(self, booking: EventRef, clashes: list[EventRef]) -> Refusal:

@@ -1,4 +1,4 @@
-"""The five things the assistant may propose. There is deliberately no generic action type."""
+"""The six things the assistant may propose. There is deliberately no generic action type."""
 
 import uuid
 from datetime import date
@@ -11,6 +11,10 @@ Title = Annotated[str, Field(min_length=1, max_length=200)]
 Calendar = Literal["companion", "google"]
 AllowClash = Annotated[
     bool, Field(description="Only true if the user said to keep this time despite a clash.")
+]
+Fact = Annotated[
+    str,
+    Field(min_length=1, max_length=300, description="One short sentence in the user's own words."),
 ]
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 
@@ -79,18 +83,38 @@ class MoveEvent(ProposeMoveEvent):
     clashes_with: tuple[str, ...] = ()
 
 
+class ProposeRemember(_Payload):
+    """Save a fact the user stated, to answer questions later. Not for things to do."""
+
+    kind: Literal["remember"] = "remember"
+    text: Fact
+    replaces: uuid.UUID | None = Field(
+        default=None, description="The id of the saved fact this corrects, if there is one."
+    )
+
+
+class Remember(ProposeRemember):
+    """A fact as stored: the server adds the wording it replaces."""
+
+    replaces_text: Fact | None = None
+
+
 # What a model may ask for.
-Proposal = AddTask | ProposeCreateEvent | ProposeMoveEvent | SetReminder | DraftMessage
+Proposal = (
+    AddTask | ProposeCreateEvent | ProposeMoveEvent | SetReminder | DraftMessage | ProposeRemember
+)
 PROPOSAL_TYPES: tuple[type[Proposal], ...] = (
     AddTask,
     ProposeCreateEvent,
     ProposeMoveEvent,
     SetReminder,
     DraftMessage,
+    ProposeRemember,
 )
 
 # What is stored, shown to the user and executed.
 Payload = Annotated[
-    AddTask | CreateEvent | MoveEvent | SetReminder | DraftMessage, Field(discriminator="kind")
+    AddTask | CreateEvent | MoveEvent | SetReminder | DraftMessage | Remember,
+    Field(discriminator="kind"),
 ]
 payload_adapter: TypeAdapter[Payload] = TypeAdapter(Payload)

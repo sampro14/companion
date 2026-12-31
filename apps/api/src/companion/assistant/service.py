@@ -12,11 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from companion.actions import service as actions
 from companion.assistant.models import Message
-from companion.assistant.proposer import Context, EventRef, Proposer, TaskRef, Turn
+from companion.assistant.proposer import Context, EventRef, FactRef, Proposer, TaskRef, Turn
 from companion.assistant.transcriber import Transcriber
 from companion.core.config import Settings
 from companion.core.errors import PolicyViolation, RateLimited
 from companion.identity.models import User
+from companion.memory.service import list_facts
 from companion.planner.models import CalendarEvent, Task
 
 logger = logging.getLogger(__name__)
@@ -213,6 +214,10 @@ async def _load_context(db: AsyncSession, user: User, now: datetime) -> Context:
         ),
         tasks=tuple(TaskRef(title=t.title, person=t.person, due_on=t.due_on) for t in tasks),
         history=tuple(Turn(text=m.text, reply=_as_history(m)) for m in list(recent)[::-1]),
+        facts=tuple(
+            FactRef(id=f.id, text=f.text, saved_at=f.created_at, edited_at=f.edited_at)
+            for f in await list_facts(db, user.id)
+        ),
     )
 
 

@@ -7,6 +7,8 @@ export const SCENES: Clip[] = [
     words: "Ravi ko Friday tak proposal bhejna hai, aur kal 3 baje uske saath call rakho",
   },
   { src: "/demo/calendar.wav", words: "Kal mere calendar mein kya kya hai?" },
+  { src: "/demo/fact.wav", words: "Yaad rakhna, Ravi ka budget 5 lakh rupaye hai." },
+  { src: "/demo/question.wav", words: "Ravi ka budget kitna tha?" },
 ];
 
 /** Long enough for a viewer to see what is about to be approved. */

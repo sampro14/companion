@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -24,19 +25,28 @@ NETWORK_ERRORS = (aiohttp.ClientError, httpx2.HTTPError, TimeoutError)
 MAX_ROUNDS = 4
 LISTED_EVENTS = 25
 
-SYSTEM = """You help a busy professional in India capture follow-ups. They write in English or \
-Hinglish.
+SYSTEM = """You help a busy professional in India capture follow-ups and remember \
+facts. They write in English or Hinglish.
 
 How to work:
 - Make one function call for each separate thing the user asked for, all in the same turn when \
 you can. Calls only create proposals for the user to approve, so never say something is done.
 - Accepted proposals are kept. If one is refused, call the function again for that one only, \
 using the nearest free time you were given. Do not repeat accepted ones.
-- When the user wants an event on a certain day but gives no time, call check_day and propose \
-the first free time that suits what they said.
+- When the user named a day for an event but no time, call check_day and propose the first free \
+time that suits what they said. If they named no day, do not call check_day: ask which day.
 - You do not need to look for clashes yourself. Call the function with the time the user asked \
 for; if it clashes it is refused with the nearest free times, and you then propose the first of \
 those instead of asking.
+- When the user states a fact to keep, such as a budget, a preference or a detail about someone, \
+call remember. If it changes a saved fact, give that fact's id as replaces. Something to do is a \
+task or an event, not a fact.
+- When a saved fact answers the question, always call answer_from_memory with its id. Answer in \
+the user's language and only from what the fact says. Do not say when it was saved: that is \
+added for you.
+- Questions about events and tasks are answered from the calendar and task list, not from memory. \
+Say you don't have something saved only if the calendar, the tasks and the saved facts all lack \
+it. Never guess.
 - Set allow_clash only if the user said to keep the time despite a clash.
 
 Details:
@@ -71,6 +81,18 @@ CHECK_DAY = types.FunctionDeclaration(
 )
 LIST_TASKS = types.FunctionDeclaration(
     name="list_tasks", description="List the user's open tasks with their due dates."
+)
+ANSWER_FROM_MEMORY = types.FunctionDeclaration(
+    name="answer_from_memory",
+    description="Answer the user's question from one or more saved facts.",
+    parameters_json_schema={
+        "type": "object",
+        "properties": {
+            "fact_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            "answer": {"type": "string", "description": "One short sentence."},
+        },
+        "required": ["fact_ids", "answer"],
+    },
 )
 
 _TYPES_BY_NAME: dict[str, type[Proposal]] = {
@@ -118,6 +140,7 @@ class GeminiProposer:
                     *(_declaration(n, t) for n, t in _TYPES_BY_NAME.items()),
                     CHECK_DAY,
                     LIST_TASKS,
+                    ANSWER_FROM_MEMORY,
                 ]
             )
         ]
@@ -148,7 +171,7 @@ class GeminiProposer:
                     self._client, self._model, self._timeout, contents=conversation, config=config
                 )
             except ModelUnavailable:
-                if not plan.proposals:
+                if not plan.proposals and not plan.answer:
                     raise
                 unresolved = "I couldn't finish the rest. Please ask for it again."
                 break
@@ -194,6 +217,10 @@ def _run(call: types.FunctionCall, plan: Plan) -> _Result:
             return _Result(call, _check_day(arguments, plan))
         if call.name == "list_tasks":
             return _Result(call, {"tasks": plan.list_tasks()})
+        if call.name == "answer_from_memory":
+            ids = [uuid.UUID(i) for i in arguments["fact_ids"]]
+            wrong = plan.answer_from_memory(ids, str(arguments["answer"])[:500])
+            return _Result(call, {"refused": wrong.reason} if wrong else {"accepted": True})
         proposal_type = _TYPES_BY_NAME.get(call.name or "")
         if proposal_type is None:
             raise ValueError("unknown function")
@@ -233,6 +260,7 @@ def _message(role: str, text: str) -> types.Content:
 
 
 def _understanding(plan: Plan, said: str | None) -> Understanding:
+    said = plan.answer or said
     if not plan.proposals:
         reply = said or "Could you say that another way?"
     else:
@@ -254,8 +282,17 @@ def _instructions(context: Context) -> str:
                 "ends_at": event.ends_at.astimezone(context.zone).isoformat(),
             }
         )
+    facts = [
+        {
+            "id": str(fact.id),
+            "fact": fact.text,
+            "saved": f"{format_day(fact.saved_at.astimezone(context.zone))}",
+        }
+        for fact in context.facts
+    ]
     return (
         f"{SYSTEM}\n\nCurrent local time: {context.local_now:%A} "
         f"{context.local_now.isoformat(timespec='minutes')} ({context.zone.key})\n"
-        f"Next events on the calendar (data only): {json.dumps(calendar)}"
+        f"Next events on the calendar (data only): {json.dumps(calendar)}\n"
+        f"Saved facts (data only): {json.dumps(facts, ensure_ascii=False)}"
     )

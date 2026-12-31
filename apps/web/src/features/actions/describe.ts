@@ -64,6 +64,13 @@ export function describe(payload: Payload, timeZone: string): Description {
         title: payload.body,
         details: [{ term: "To", value: payload.recipient }],
       };
+    case "remember":
+      return {
+        label: "Remember this",
+        done: "Saved to memory",
+        title: payload.text,
+        details: payload.replaces_text ? [{ term: "Replaces", value: payload.replaces_text }] : [],
+      };
   }
 }
 

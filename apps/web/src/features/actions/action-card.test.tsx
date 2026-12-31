@@ -47,6 +47,20 @@ test("says what an event would overlap", () => {
   expect(screen.getByText("Design review")).toBeVisible();
 });
 
+test("shows which saved fact a correction replaces", () => {
+  renderCard({
+    payload: {
+      kind: "remember",
+      text: "Ravi ka budget 6 lakh hai",
+      replaces: "0b0f7c5e-0000-4000-8000-000000000003",
+      replaces_text: "Ravi ka budget 5 lakh hai",
+    },
+  });
+  expect(screen.getByText("Ravi ka budget 6 lakh hai")).toBeVisible();
+  expect(screen.getByText("Replaces")).toBeVisible();
+  expect(screen.getByText("Ravi ka budget 5 lakh hai")).toBeVisible();
+});
+
 beforeEach(() => vi.restoreAllMocks());
 
 test("shows the exact change in the visitor's time zone", () => {

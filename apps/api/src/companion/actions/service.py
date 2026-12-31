@@ -73,7 +73,11 @@ async def approve(
     try:
         async with db.begin_nested():
             result = await handlers.execute(
-                db, user_id, payload_adapter.validate_python(action.payload), now
+                db,
+                user_id,
+                payload_adapter.validate_python(action.payload),
+                now,
+                message_id=action.message_id,
             )
     except DomainError as error:
         action.failure_reason = error.detail

@@ -3,6 +3,7 @@ from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -12,7 +13,7 @@ from google.genai import types
 
 from companion.actions.payloads import AddTask, ProposeCreateEvent
 from companion.assistant.gemini import MAX_ROUNDS, GeminiProposer
-from companion.assistant.proposer import PROPOSAL_REPLY, Context, Turn
+from companion.assistant.proposer import PROPOSAL_REPLY, Context, FactRef, Turn
 from companion.core.errors import ModelUnavailable
 from evals import cases
 
@@ -50,8 +51,10 @@ async def test_function_call_becomes_a_typed_proposal() -> None:
         "move_event",
         "set_reminder",
         "draft_message",
+        "remember",
         "check_day",
         "list_tasks",
+        "answer_from_memory",
     }
 
 
@@ -170,3 +173,43 @@ async def test_earlier_turns_are_sent_in_order() -> None:
         ("model", "Which day?"),
         ("user", "Monday"),
     ]
+
+
+BUDGET = FactRef(uuid4(), "Ravi ka budget 5 lakh hai", datetime(2026, 12, 29, 6, 0, tzinfo=UTC))
+REMEMBERING = replace(CONTEXT, facts=(BUDGET,))
+
+
+async def test_an_answer_from_memory_shows_the_saved_fact_and_when_it_was_saved() -> None:
+    gemini, generate = proposer(
+        return_value=response(
+            ("answer_from_memory", {"fact_ids": [str(BUDGET.id)], "answer": "5 lakh"})
+        )
+    )
+    result = await gemini.understand("Ravi ka budget kitna tha?", REMEMBERING)
+    assert result.reply == "5 lakh. You told me yesterday."
+    assert [s.text for s in result.steps] == ["From your memory: “Ravi ka budget 5 lakh hai”"]
+    assert result.proposals == ()
+    assert generate.call_count == 1
+
+
+async def test_an_answer_must_name_a_fact_that_exists() -> None:
+    gemini, _ = proposer(
+        side_effect=[
+            response(("answer_from_memory", {"fact_ids": [str(uuid4())], "answer": "9 lakh."})),
+            response(text="I don't have that saved."),
+        ]
+    )
+    result = await gemini.understand("Amit ka budget kitna hai?", REMEMBERING)
+    assert (result.reply, result.steps) == ("I don't have that saved.", ())
+
+
+async def test_a_due_date_in_the_past_is_sent_back_to_the_model() -> None:
+    gemini, generate = proposer(
+        side_effect=[
+            response(("add_task", {"title": "Send proposal", "due_on": "2021-01-01"})),
+            response(("add_task", {"title": "Send proposal", "due_on": "2027-01-01"})),
+        ]
+    )
+    result = await gemini.understand("…", CONTEXT)
+    assert result.proposals == (AddTask(title="Send proposal", due_on=date(2027, 1, 1)),)
+    assert tool_results(generate) == [{"refused": "That due date has already passed."}]

@@ -8,6 +8,7 @@ export type Message = Schemas["MessageOut"];
 export type Action = Schemas["ActionOut"];
 export type Payload = Action["payload"];
 export type Planner = Schemas["PlannerOut"];
+export type Fact = Schemas["FactOut"];
 
 export const api = createClient<paths>({ baseUrl: "/api" });
 

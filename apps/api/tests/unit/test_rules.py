@@ -64,3 +64,8 @@ async def test_says_what_is_on_a_day(text: str, reply: str) -> None:
     result = await RuleProposer().understand(text, CONTEXT)
     assert (result.reply, result.proposals) == (reply, ())
     assert result.steps[0].text.startswith("Checked ")
+
+
+@pytest.mark.parametrize("text", ["Ravi ka budget kitna hai?", "ravi ka budget kitna hai"])
+async def test_a_question_is_not_a_task(text: str) -> None:
+    assert (await RuleProposer().understand(text, CONTEXT)).proposals == ()

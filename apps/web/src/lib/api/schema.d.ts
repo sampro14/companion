@@ -152,6 +152,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Memory */
+        get: operations["get_memory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/{fact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Fact */
+        delete: operations["delete_fact"];
+        options?: never;
+        head?: never;
+        /** Edit Fact */
+        patch: operations["edit_fact"];
+        trace?: never;
+    };
     "/v1/google": {
         parameters: {
             query?: never;
@@ -281,7 +316,7 @@ export interface components {
             id: string;
             status: components["schemas"]["ActionStatus"];
             /** Payload */
-            payload: components["schemas"]["AddTask"] | components["schemas"]["CreateEvent"] | components["schemas"]["MoveEvent"] | components["schemas"]["SetReminder"] | components["schemas"]["DraftMessage"];
+            payload: components["schemas"]["AddTask"] | components["schemas"]["CreateEvent"] | components["schemas"]["MoveEvent"] | components["schemas"]["SetReminder"] | components["schemas"]["DraftMessage"] | components["schemas"]["Remember"];
             /** Failure Reason */
             failure_reason: string | null;
             /**
@@ -423,6 +458,30 @@ export interface components {
             ends_at: string;
             sync_state: components["schemas"]["SyncState"];
         };
+        /** FactIn */
+        FactIn: {
+            /** Text */
+            text: string;
+        };
+        /** FactOut */
+        FactOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
+            /** Edited At */
+            edited_at: string | null;
+            /** Said */
+            said: string | null;
+        };
         /** GoogleStatusOut */
         GoogleStatusOut: {
             /**
@@ -533,6 +592,29 @@ export interface components {
         PushConfigOut: {
             /** Public Key */
             public_key: string | null;
+        };
+        /**
+         * Remember
+         * @description A fact as stored: the server adds the wording it replaces.
+         */
+        Remember: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "remember";
+            /**
+             * Text
+             * @description One short sentence in the user's own words.
+             */
+            text: string;
+            /**
+             * Replaces
+             * @description The id of the saved fact this corrects, if there is one.
+             */
+            replaces?: string | null;
+            /** Replaces Text */
+            replaces_text?: string | null;
         };
         /** ReminderOut */
         ReminderOut: {
@@ -996,6 +1078,103 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_memory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_fact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fact_id: string;
+            };
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_fact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fact_id: string;
+            };
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FactIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

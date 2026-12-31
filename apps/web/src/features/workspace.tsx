@@ -8,6 +8,7 @@ import { Chat } from "@/features/chat/chat";
 import { DevicesPanel } from "@/features/devices/devices-panel";
 import { DevicesProvider } from "@/features/devices/devices-provider";
 import { GoogleSignInResult } from "@/features/google/google-calendar";
+import { Memory } from "@/features/memory/memory";
 import { Planner } from "@/features/planner/planner";
 import { usePlanner } from "@/features/planner/use-planner";
 import { VoiceProvider } from "@/features/voice/voice-provider";
@@ -104,7 +105,10 @@ export function Workspace() {
                   ))}
                 </nav>
                 {panel === "planner" ? (
-                  <Planner timeZone={session.data.timezone} />
+                  <div className="flex flex-col gap-7">
+                    <Planner timeZone={session.data.timezone} />
+                    <Memory timeZone={session.data.timezone} />
+                  </div>
                 ) : (
                   <DevicesPanel />
                 )}

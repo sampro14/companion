@@ -26,6 +26,7 @@ from companion.google.client import GoogleClient
 from companion.google.router import router as google_router
 from companion.google.service import GoogleConnector
 from companion.identity.router import router as session_router
+from companion.memory.router import router as memory_router
 from companion.notifications.router import router as push_router
 from companion.planner.router import router as planner_router
 
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         messages_router,
         actions_router,
         planner_router,
+        memory_router,
         google_router,
         push_router,
     ):

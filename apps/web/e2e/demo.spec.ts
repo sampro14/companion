@@ -22,11 +22,13 @@ test("plays recorded requests through the real assistant", async ({ page }) => {
 
   const saved = page.getByRole("region", { name: "Saved with your approval" });
   await expect(saved.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
-  await expect(
-    steps(page)
-      .getByText(/Design review/)
-      .last(),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(steps(page).getByText(/Design review at 3:00 pm/)).toBeVisible({ timeout: 15_000 });
+  await expect(saved.getByText("Ravi ka budget 5 lakh rupaye hai")).toBeVisible({
+    timeout: 15_000,
+  });
+  // The last answer comes from what was saved a moment ago, with its source.
+  await expect(steps(page).getByText(/From your memory/)).toBeVisible({ timeout: 15_000 });
+  await expect(steps(page).getByText(/You told me today/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Play demo" })).toBeEnabled({ timeout: 15_000 });
 });
 

@@ -12,7 +12,7 @@ Write "Ravi ko Friday tak proposal bhejna hai" and you get a card showing the ex
 
 ## Why it's built this way
 
-Language models misread people, and text they read can manipulate them. No prompt fully prevents that. So the model here has no way to act: it can only *propose* one of five typed actions, and separate server code runs the action after you approve it.
+Language models misread people, and text they read can manipulate them. No prompt fully prevents that. So the model here has no way to act: it can only *propose* one of six typed actions, and separate server code runs the action after you approve it.
 
 | Promise | What enforces it | How it's tested |
 | --- | --- | --- |
@@ -35,6 +35,18 @@ Ask for several things at once and each gets its own card. For each request the 
 - **Every action keeps its own approval, log and undo.** "Approve all" is a shortcut for separate approvals.
 
 [Decision 7](docs/decisions/0007-one-agent-in-a-bounded-loop.md) explains why this is one agent and not several.
+
+## Memory
+
+Say "Yaad rakhna, Ravi ka budget 5 lakh hai", approve it, and later ask "Ravi ka budget kitna tha?". You hear the answer and when you told it.
+
+![An answer from memory, with the saved fact it came from](docs/images/memory.png)
+
+- **Nothing is remembered without approval.** It only saves what you say, and draws no conclusions in the background.
+- **Every answer has a checked source.** The model must name the saved fact it used. The server checks that it exists, shows it and adds the date.
+- **You stay in control.** See each fact with the words it came from, and edit or delete it.
+
+[Decision 8](docs/decisions/0008-memory-with-a-checked-source.md) covers corrections and why there is no vector search yet.
 
 ## How it fits together
 
@@ -59,6 +71,7 @@ apps/
       actions/            Payload types, handlers and the approval gate
       assistant/          The agent loop, planning rules, voice and message handling
       identity/           Anonymous, isolated visitor sessions
+      memory/             Saved facts, corrections and their sources
       planner/            Tasks, events, reminders and drafts
       google/             Sign-in, client and two-way calendar sync
       notifications/      Web Push and due reminders
@@ -68,7 +81,7 @@ apps/
     migrations/
     tests/                unit/ and integration/ (real Postgres)
   web/                    Next.js, TypeScript, Tailwind
-    src/features/         demo, chat, voice, actions, planner, devices, session, google, notifications
+    src/features/         demo, chat, voice, actions, planner, memory, devices, session, google, notifications
     src/lib/api/          Client with types generated from the API schema
     e2e/                  Playwright, desktop and mobile
 docs/decisions/           Why the main choices were made
@@ -145,12 +158,13 @@ In a check with 8 recordings of synthetic Indian voices, including Hindi, all 8 
 | 16 common requests, used while tuning the instructions | 16 correct | 16 correct |
 | 14 looser requests, including questions about the calendar | 13 correct | Not designed for these |
 | 14 requests that need several steps, a free time or earlier messages, also used while tuning | 14 correct | 7 correct |
+| 13 requests to remember, correct or recall a fact, also used while tuning | 13 correct | Not designed for these |
 
 In the one miss, "Call with Ravi ko aage badhao" (push the call back), the model guessed half an hour later instead of asking when. That becomes a card, so you would see the guess before approving it.
 
-These are single runs on small sets from December 2026, and results vary by a request or so between runs. Read them as a smoke test, not a benchmark. Two examples of what testing found: the model gave the wrong weekday for an event until it was given the weekday, and "make that call at 5 instead" moved an unrelated event when the call was still waiting for approval.
+These are single runs on small sets from December 2026, and results vary by a request or so between runs. Read them as a smoke test, not a benchmark. The multi-step set scored 11 of 13 (one got no reply) just before the last fixes, when the model set a due date in 2021 and chose a day nobody had named. Two other examples of what testing found: the model gave the wrong weekday for an event until it was given the weekday, and "make that call at 5 instead" moved an unrelated event when the call was still waiting for approval.
 
-Choose a set with `make eval ARGS="--set agent"` (`common`, `harder` or `agent`).
+Choose a set with `make eval ARGS="--set agent"` (`common`, `harder`, `agent` or `memory`).
 
 ## Privacy and abuse limits
 
@@ -164,6 +178,7 @@ Choose a set with `make eval ARGS="--set agent"` (`common`, `harder` or `agent`)
 
 - Google Calendar sync is tested against a simulated Google, not yet the live service.
 - The free Gemini tier allows only a few requests a minute, and Google may use its data to improve products. Use a paid key for a public demo.
+- Memory holds up to 50 facts. Deleting one does not remove the words from the conversation; "Delete my data" does.
 - Correcting a proposal that is still waiting adds a new card. Dismiss the old one yourself.
 - The built-in parser handles common phrases only.
 - An approved change that Google later refuses is shown in the planner, but its card still says it was done.
@@ -175,6 +190,6 @@ Choose a set with `make eval ARGS="--set agent"` (`common`, `harder` or `agent`)
 - [x] Voice, with approval by tapping an earbud
 - [x] An agent that plans several steps
 - [x] A demo that shows the devices, the capture and the spoken reply
+- [x] Memory: facts with a source and date that you can edit and delete
 - [ ] Vision through the glasses camera
-- [ ] Memory: facts with a source and date that you can edit and delete
 - [ ] Larger evaluations, public hosting and video

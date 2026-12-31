@@ -20,11 +20,14 @@ from companion.actions.payloads import (
     Proposal,
     ProposeCreateEvent,
     ProposeMoveEvent,
+    ProposeRemember,
+    Remember,
     SetReminder,
 )
 from companion.actions.policy import check_move, check_time
 from companion.core.errors import Conflict, PolicyViolation
 from companion.google.service import is_connected
+from companion.memory import service as memory
 from companion.planner.models import (
     CalendarEvent,
     Draft,
@@ -67,6 +70,11 @@ async def prepare(
                 timedelta(minutes=proposal.duration_minutes),
             ),
         )
+    elif isinstance(proposal, ProposeRemember):
+        old = await memory.find_fact(db, user_id, proposal.replaces) if proposal.replaces else None
+        if proposal.replaces and old is None:
+            raise PolicyViolation("I couldn't find the saved fact to correct.")
+        payload = Remember(**proposal.model_dump(), replaces_text=old.text if old else None)
     else:
         payload = proposal
     _check_time(payload, now)
@@ -74,8 +82,13 @@ async def prepare(
 
 
 async def execute(
-    db: AsyncSession, user_id: uuid.UUID, payload: Payload, now: datetime
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    payload: Payload,
+    now: datetime,
+    message_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
+    """Run an approved action. `message_id` is the message that asked for it."""
     # Time has passed since the proposal, so check again.
     _check_time(payload, now)
     match payload:
@@ -121,6 +134,16 @@ async def execute(
                 target=payload.new_starts_at,
             )
             return {"record_id": str(payload.event_id)}
+        case Remember():
+            return await memory.remember(
+                db,
+                user_id,
+                payload.text,
+                now,
+                message_id=message_id,
+                replaces=payload.replaces,
+                replaces_text=payload.replaces_text,
+            )
         case _:
             assert_never(payload)
 
@@ -146,6 +169,8 @@ async def undo(
                 expected=payload.new_starts_at,
                 target=payload.current_starts_at,
             )
+        case Remember():
+            await memory.undo_remember(db, user_id, record_id)
         case _:
             assert_never(payload)
 

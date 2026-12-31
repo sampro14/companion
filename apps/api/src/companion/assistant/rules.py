@@ -12,14 +12,16 @@ from companion.actions.payloads import (
     Proposal,
     ProposeCreateEvent,
     ProposeMoveEvent,
+    ProposeRemember,
     SetReminder,
 )
 from companion.assistant.dates import When, find_when
 from companion.assistant.planning import Plan, format_day, format_time
-from companion.assistant.proposer import PROPOSAL_REPLY, Context, EventRef, Understanding
+from companion.assistant.proposer import PROPOSAL_REPLY, Context, EventRef, FactRef, Understanding
 
 HELP = (
-    "I can add a task, set a reminder, create or move an event, or draft a message. "
+    "I can add a task, set a reminder, create or move an event, draft a message, "
+    "or remember a fact. "
     "Try “Ravi ko Friday tak proposal bhejna hai”."
 )
 DEFAULT_REMINDER_TIME = time(9, 0)
@@ -45,6 +47,13 @@ _ASK_DAY = re.compile(
     r"|\bkya\s+(?:kya\s+)?(?:hai|h)\b",
     re.I,
 )
+_REMEMBER = re.compile(
+    r"^(?:please\s+)?(?:yaad\s+rakh\w*|remember(?!\s+to\b)(?:\s+that)?|note\s+(?:that|kar\s+lo))"
+    r"\b[\s,:]*(?:ki\s+)?(?P<fact>.+)$",
+    re.I,
+)
+_QUESTION = re.compile(r"\?$|\b(?:kitn\w+|kya|kab|kahan|kaun|what|when|where|who|how)\b", re.I)
+_ASKS = re.compile(r"\?$|\bkitn\w+", re.I)
 _AND = re.compile(r"[,;]?\s+(?:aur|and(?:\s+(?:then|also))?)\s+|\s*;\s*", re.I)
 _EVENT_VERB = re.compile(
     r"^(?:please\s+)?(?:schedule|book|set\s+up|create|add)\s+(?:an?\s+)?|\s+(?:rakho|rakh\s+do|hai)$",
@@ -62,6 +71,42 @@ _TASK_LEAD = re.compile(
 )
 _PERSON = re.compile(r"\b([A-Z][a-z]+)\s+ko\b|\b(?:to|with|for)\s+([A-Z][a-z]+)\b")
 _FILLER = {"the", "with", "my", "a", "an", "to", "and", "event"}
+_COMMON = _FILLER | set(
+    [
+        "is",
+        "was",
+        "are",
+        "does",
+        "do",
+        "did",
+        "of",
+        "for",
+        "what",
+        "when",
+        "where",
+        "who",
+        "how",
+        "much",
+        "many",
+        "ka",
+        "ki",
+        "ke",
+        "ko",
+        "hai",
+        "h",
+        "tha",
+        "thi",
+        "kya",
+        "kab",
+        "kahan",
+        "kaun",
+        "kitna",
+        "kitni",
+        "kitne",
+        "se",
+        "mein",
+    ]
+)
 
 
 class RuleProposer:
@@ -90,6 +135,8 @@ def _parse(text: str, context: Context, plan: Plan) -> Proposal | str:
             recipient=match["to"] or match["to_hi"], body=match["body"] or match["body_hi"]
         )
     when = find_when(text, context.local_now)
+    if match := _REMEMBER.search(text):
+        return ProposeRemember(text=_title(match["fact"]))
     if when.day and _ASK_DAY.search(text):
         return _events_on(when.day, plan)
     if _MOVE.search(text):
@@ -109,7 +156,11 @@ def _parse(text: str, context: Context, plan: Plan) -> Proposal | str:
         return ProposeCreateEvent(
             title=_title(_EVENT_VERB.sub("", when.rest)) or "Meeting", starts_at=starts_at
         )
-    if _TASK.search(text):
+    if _QUESTION.search(text) and (fact := _match_fact(text, context.facts)):
+        plan.answer_from_memory([fact.id], f"{fact.text.rstrip('.')}.")
+        return plan.answer or HELP
+    # "kitna hai" (how much is it) looks like "karna hai" (have to do).
+    if _TASK.search(text) and not _ASKS.search(text):
         title = _title(_TASK_LEAD.sub("", when.rest))
         if not title:
             return "What should the task say?"
@@ -176,14 +227,25 @@ def _move(when: When, context: Context) -> Proposal | str:
 
 
 def _match_event(text: str, events: tuple[EventRef, ...]) -> EventRef | None:
-    """Pick the event sharing the most words with the text; a tie counts as no match."""
+    return _closest(text, [(event.title, event) for event in events], _FILLER)
+
+
+def _match_fact(text: str, facts: tuple[FactRef, ...]) -> FactRef | None:
+    # One shared word, such as a name, could be a fact about something else.
+    return _closest(text, [(fact.text, fact) for fact in facts], _COMMON, at_least=2)
+
+
+def _closest[T](
+    text: str, options: list[tuple[str, T]], ignore: set[str], at_least: int = 1
+) -> T | None:
+    """Pick the option sharing the most words with the text; a tie counts as no match."""
 
     def words(value: str) -> set[str]:
-        return set(re.findall(r"\w+", value.lower())) - _FILLER
+        return set(re.findall(r"\w+", value.lower())) - ignore
 
     wanted = words(text)
-    scored = sorted(((len(wanted & words(e.title)), e) for e in events), key=lambda s: -s[0])
-    if not scored or scored[0][0] == 0:
+    scored = sorted(((len(wanted & words(o)), item) for o, item in options), key=lambda s: -s[0])
+    if not scored or scored[0][0] < at_least:
         return None
     if len(scored) > 1 and scored[0][0] == scored[1][0]:
         return None

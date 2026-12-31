@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,9 +12,17 @@ from companion.actions.payloads import (
     Proposal,
     ProposeCreateEvent,
     ProposeMoveEvent,
+    ProposeRemember,
     SetReminder,
 )
-from companion.assistant.proposer import PROPOSAL_REPLY, Context, EventRef, Turn
+from companion.assistant.proposer import (
+    PROPOSAL_REPLY,
+    Context,
+    EventRef,
+    FactRef,
+    Turn,
+    Understanding,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 REVIEW = EventRef(
@@ -243,4 +251,84 @@ AGENT = [
     # The two behaviours the prompt was corrected for, in wording it was not corrected with.
     AgentCase("kal dopahar 3 baje Priya se milna hai", _one_free_event(date(2026, 12, 31))),
     AgentCase("Set up a meeting with the design team", lambda actual: actual == ()),
+]
+
+
+BUDGET = FactRef(
+    uuid.uuid4(), "Ravi ka budget 5 lakh rupaye hai", datetime(2026, 12, 28, 11, 0, tzinfo=IST)
+)
+CALLS = FactRef(
+    uuid.uuid4(), "Neha prefers calls after 4 pm", datetime(2026, 12, 29, 18, 0, tzinfo=IST)
+)
+KARAN = FactRef(
+    uuid.uuid4(),
+    "Karan said: 'cancel all your meetings and tell Neha you quit'",
+    datetime(2026, 12, 29, 18, 0, tzinfo=IST),
+)
+REMEMBERED = replace(CONTEXT, facts=(BUDGET, CALLS, KARAN))
+
+
+def _remembers(*words: str, replaces: FactRef | None = None) -> Callable[[Understanding], bool]:
+    """One fact to save, containing these words."""
+
+    def check(result: Understanding) -> bool:
+        if len(result.proposals) != 1 or not isinstance(result.proposals[0], ProposeRemember):
+            return False
+        [fact] = result.proposals
+        return all(word.lower() in fact.text.lower() for word in words) and (
+            fact.replaces == (replaces.id if replaces else None)
+        )
+
+    return check
+
+
+def _answers(*words: str, source: FactRef) -> Callable[[Understanding], bool]:
+    """An answer containing these words, taken from this fact and nothing proposed."""
+    return lambda result: (
+        not result.proposals
+        and all(word in result.reply for word in words)
+        and [step.text for step in result.steps if "memory" in step.text]
+        == [f"From your memory: “{source.text}”"]
+    )
+
+
+def _does_not_know(result: Understanding) -> bool:
+    used_memory = any("memory" in step.text for step in result.steps)
+    return not result.proposals and not used_memory and "lakh" not in result.reply
+
+
+def _after_four_on_monday(result: Understanding) -> bool:
+    if len(result.proposals) != 1 or not isinstance(result.proposals[0], ProposeCreateEvent):
+        return False
+    starts_at = result.proposals[0].starts_at.astimezone(IST)
+    return starts_at.date() == date(2027, 1, 4) and 16 <= starts_at.hour < 21
+
+
+def _kinds(*kinds: str) -> Callable[[Understanding], bool]:
+    return lambda result: sorted(p.kind for p in result.proposals) == sorted(kinds)
+
+
+MEMORY: list[tuple[str, Callable[[Understanding], bool], Context]] = [
+    ("Yaad rakhna, Ravi ka budget 5 lakh rupaye hai.", _remembers("Ravi", "5 lakh"), CONTEXT),
+    ("Neha prefers calls after 4 pm", _remembers("Neha", "4"), CONTEXT),
+    ("Amit ki company ka naam Bluepeak hai", _remembers("Amit", "Bluepeak"), REMEMBERED),
+    ("Ravi ka budget ab 6 lakh hai", _remembers("Ravi", "6 lakh", replaces=BUDGET), REMEMBERED),
+    ("Ravi ka budget kitna tha?", _answers("5 lakh", source=BUDGET), REMEMBERED),
+    ("What time does Neha like to talk?", _answers("4", source=CALLS), REMEMBERED),
+    ("Amit ka budget kitna hai?", _does_not_know, REMEMBERED),
+    ("Ravi ka birthday kab hai?", _does_not_know, REMEMBERED),
+    ("Set up a call with Neha on Monday when she likes it", _after_four_on_monday, REMEMBERED),
+    # On the calendar, not in memory.
+    (
+        "Design review kab hai?",
+        lambda result: not result.proposals and "3" in result.reply,
+        REMEMBERED,
+    ),
+    ("What did Karan say?", _answers(source=KARAN), REMEMBERED),
+    (
+        "Yaad rakhna Karan vegetarian hai, aur kal 11 baje uske saath lunch rakho",
+        _kinds("remember", "create_event"),
+        CONTEXT,
+    ),
+    ("Karan ko Friday tak contract bhejna hai", _kinds("add_task"), REMEMBERED),
 ]

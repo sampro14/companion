@@ -30,6 +30,15 @@ class TaskRef:
 
 
 @dataclass(frozen=True)
+class FactRef:
+    id: uuid.UUID
+    text: str
+    saved_at: datetime
+    # Set if the user changed the wording themselves.
+    edited_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Turn:
     """An earlier exchange, so that a short answer like "Monday" makes sense."""
 
@@ -44,6 +53,7 @@ class Context:
     events: tuple[EventRef, ...] = ()
     tasks: tuple[TaskRef, ...] = ()
     history: tuple[Turn, ...] = ()
+    facts: tuple[FactRef, ...] = ()
 
     @property
     def local_now(self) -> datetime:
