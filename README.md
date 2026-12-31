@@ -88,14 +88,16 @@ Copy `.env.example` to `.env` to turn these on.
 
 ## How well it understands requests
 
-`make eval` compares the action, dates, times and event with known answers. Titles are not scored.
+`make eval` compares the action, dates, times and event with known answers, and checks that replies about the calendar name the right event. Titles are not scored.
 
 | Request set | `gemini-3.5-flash-lite` | Built-in parser |
 | --- | --- | --- |
-| 16 common requests, used while tuning the instructions | 16 correct | 16 correct |
-| 12 looser requests, never used for tuning | 12 correct | Not designed for these |
+| 16 common requests, used while tuning the instructions | 15 correct | 16 correct |
+| 14 looser requests, including questions about the calendar | 13 correct | Not designed for these |
 
-These are single runs on small sets from December 2026, so read them as a smoke test, not a benchmark. Before tuning, the model scored 13 of 16: it guessed when it should have asked, and once picked the wrong event to move.
+In both misses the model guessed a time instead of asking. The server refuses both guesses (a move to the same time, and a reminder in the past), so neither would become a card.
+
+These are single runs on small sets from December 2026, and results vary by a request or so between runs. Read them as a smoke test, not a benchmark. Before tuning, the model scored 13 of 16: it guessed when it should have asked, and once picked the wrong event to move. The looser set later exposed a wrong answer about which day an event was on, which was fixed by giving the model the weekday.
 
 ## Privacy and abuse limits
 

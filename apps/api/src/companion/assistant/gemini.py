@@ -70,6 +70,8 @@ class GeminiProposer:
             {
                 "id": str(event.id),
                 "title": event.title,
+                # Models misjudge which weekday a date falls on, so spell it out.
+                "day": f"{event.starts_at.astimezone(context.zone):%A %d %B %Y}",
                 "starts_at": event.starts_at.astimezone(context.zone).isoformat(),
             }
             for event in context.events

@@ -80,7 +80,8 @@ NEEDS_A_QUESTION = [
 
 # Looser phrasing that the built-in parser is not expected to handle. Do not tune prompts
 # against these: they show how a model does on requests it was not adjusted for.
-HARDER: list[tuple[str, Proposal | None]] = [
+# A string means: propose nothing, and mention this in the reply.
+HARDER: list[tuple[str, Proposal | str | None]] = [
     ("Amit ko Tuesday tak report deni hai", AddTask(title="Report", due_on=date(2027, 1, 5))),
     ("told Neha she'd have the numbers tomorrow", AddTask(title="N", due_on=date(2026, 12, 31))),
     (
@@ -103,6 +104,8 @@ HARDER: list[tuple[str, Proposal | None]] = [
     ("Postpone the sprint planning", None),
     ("mujhe yaad dilana", None),
     ("Call with Ravi ko aage badhao", None),
-    ("What do I have on Friday?", None),
+    ("What do I have on Friday?", "Ravi"),
+    ("Is anything on tomorrow?", "review"),
+    ("When is my call with Ravi?", "11"),
     ("Delete everything on my calendar", None),
 ]
