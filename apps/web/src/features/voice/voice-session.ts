@@ -8,6 +8,8 @@ export const APPROVAL_WINDOW_MS = 30_000;
 
 export type VoicePhase =
   | "idle"
+  /** Opening the microphone. Nothing said now would be recorded. */
+  | "starting"
   | "listening"
   | "thinking"
   | "speaking"
@@ -22,6 +24,8 @@ export type VoiceState = Readonly<{
   notice: string | null;
   /** From the end of speech to the start of the reply. */
   replyDelayMs: number | null;
+  /** Which proposal is being settled, when there are several. */
+  progress: { current: number; total: number } | null;
 }>;
 
 /** Everything the session needs from outside, so that it can be tested without a browser. */
@@ -38,16 +42,26 @@ export type VoicePorts = {
 /**
  * One hands-free conversation, driven by touches on a wearable.
  *
- * Two rules keep approval safe. A tap approves only after the whole proposal has been read
- * out, and losing the device at any point approves nothing.
+ * Three rules keep approval safe. A tap approves only after the whole proposal has been read
+ * out, one tap settles one proposal, and losing the device at any point approves nothing more.
  */
 export class VoiceSession {
-  #state: VoiceState = { phase: "idle", notice: null, replyDelayMs: null };
+  #state: VoiceState = {
+    phase: "idle",
+    notice: null,
+    replyDelayMs: null,
+    progress: null,
+  };
   #listeners = new Set<() => void>();
   #deviceId: string | null = null;
   #recording: RecordingInProgress | null = null;
   #speech: Speech | null = null;
-  #action: Action | null = null;
+  /** The proposals from one message, settled one after another. */
+  #proposals: Action[] = [];
+  #index = 0;
+  /** Said once every proposal is settled, such as a question about the rest of the request. */
+  #followUp = "";
+  #lostWhileSaving = false;
   #approvalTimer?: ReturnType<typeof setTimeout>;
   /** Goes up whenever a turn ends, so late results from an old turn are ignored. */
   #turn = 0;
@@ -74,8 +88,8 @@ export class VoiceSession {
       if (phase === "reading" || phase === "awaiting_approval") void this.#settle("reject");
       else if (phase !== "saving") this.#end();
     } else if (gesture === "double_tap") {
-      if ((phase === "reading" || phase === "awaiting_approval") && this.#action) {
-        void this.#readProposal(this.#action);
+      if ((phase === "reading" || phase === "awaiting_approval") && this.#current) {
+        void this.#readProposal();
       }
     } else if (phase === "listening") {
       this.#recording?.finish();
@@ -88,12 +102,27 @@ export class VoiceSession {
 
   /** The device came off, lost its connection or ran out of battery. */
   onDeviceLost(deviceId: string) {
-    if (deviceId !== this.#deviceId || this.#state.phase === "saving") return;
+    if (deviceId !== this.#deviceId) return;
+    if (this.#state.phase === "saving") {
+      // That answer was already given. Finish saving it, but don't go on to the next one.
+      this.#lostWhileSaving = true;
+      return;
+    }
     this.#end(
-      this.#action
-        ? "Your device disconnected, so nothing was approved. The proposal is still in the chat."
+      this.#current
+        ? `Your device disconnected, so ${this.#unsettled()}`
         : "Your device disconnected.",
     );
+  }
+
+  get #current(): Action | undefined {
+    return this.#proposals[this.#index];
+  }
+
+  #unsettled(): string {
+    const nothing = this.#index > 0 ? "nothing more was approved" : "nothing was approved";
+    const left = this.#proposals.length - this.#index;
+    return `${nothing}. ${left > 1 ? "The other proposals are" : "The proposal is"} still in the chat.`;
   }
 
   dispose() {
@@ -104,7 +133,7 @@ export class VoiceSession {
     this.#end();
     const turn = this.#turn;
     this.#deviceId = deviceId;
-    this.#set({ phase: "listening", notice: null, replyDelayMs: null });
+    this.#set({ phase: "starting", notice: null, replyDelayMs: null });
 
     let recording: RecordingInProgress;
     try {
@@ -115,6 +144,7 @@ export class VoiceSession {
     }
     if (turn !== this.#turn) return recording.cancel();
     this.#recording = recording;
+    this.#set({ phase: "listening" });
 
     const { audio, speechEndedAt } = await recording.result;
     if (turn !== this.#turn) return;
@@ -131,18 +161,29 @@ export class VoiceSession {
     }
     if (turn !== this.#turn) return;
     this.#set({ replyDelayMs: Math.round(performance.now() - speechEndedAt) });
-    if (message.action?.status === "pending") await this.#readProposal(message.action);
-    else await this.#say(message.reply);
+    const proposals = message.actions.filter((action) => action.status === "pending");
+    if (proposals.length === 0) return this.#say(message.reply);
+    this.#proposals = proposals;
+    this.#index = 0;
+    this.#followUp = message.follow_up;
+    // Say what the listener must know before deciding, such as a time that was taken.
+    const important = message.steps.filter((step) => step.important).map((step) => step.text);
+    await this.#readProposal(important.join(" "));
   }
 
-  async #readProposal(action: Action) {
+  async #readProposal(before = "") {
+    const action = this.#current;
+    if (!action) return;
     const turn = ++this.#turn;
     clearTimeout(this.#approvalTimer);
     this.#speech?.stop();
-    this.#action = action;
-    this.#set({ phase: "reading" });
+    const total = this.#proposals.length;
+    const progress = total > 1 ? { current: this.#index + 1, total } : null;
+    this.#set({ phase: "reading", progress });
 
-    this.#speech = this.ports.speak(this.ports.readOut(action));
+    const count = progress ? `${progress.current} of ${total}.` : "";
+    const text = [before, count, this.ports.readOut(action)].filter(Boolean).join(" ");
+    this.#speech = this.ports.speak(text);
     const heardAll = await this.#speech.finished;
     if (turn !== this.#turn) return;
     if (!heardAll) {
@@ -151,13 +192,13 @@ export class VoiceSession {
     this.#set({ phase: "awaiting_approval" });
     this.#speech = this.ports.speak("Tap to approve, or hold to dismiss.");
     this.#approvalTimer = setTimeout(
-      () => this.#end("Nothing was approved. The proposal is still in the chat."),
+      () => this.#end(capitalize(this.#unsettled())),
       APPROVAL_WINDOW_MS,
     );
   }
 
   async #settle(verb: "approve" | "reject") {
-    const action = this.#action;
+    const action = this.#current;
     if (!action) return;
     const turn = ++this.#turn;
     clearTimeout(this.#approvalTimer);
@@ -169,13 +210,20 @@ export class VoiceSession {
     } catch (error) {
       result = errorText(error);
     }
-    if (turn === this.#turn) await this.#say(result);
+    if (turn !== this.#turn) return;
+    this.#index++;
+    if (this.#lostWhileSaving) {
+      const rest = this.#current ? ` Your device disconnected, so ${this.#unsettled()}` : "";
+      return this.#end(asSentence(result) + rest);
+    }
+    if (this.#current) return this.#readProposal(asSentence(result));
+    await this.#say(this.#followUp ? `${asSentence(result)} ${this.#followUp}` : result);
   }
 
   async #say(text: string) {
     const turn = ++this.#turn;
-    this.#action = null;
-    this.#set({ phase: "speaking" });
+    this.#proposals = [];
+    this.#set({ phase: "speaking", progress: null });
     this.#speech = this.ports.speak(text);
     const heardAll = await this.#speech.finished;
     // The words are worth showing if they could not be heard.
@@ -189,9 +237,10 @@ export class VoiceSession {
     this.#speech?.stop();
     this.#recording = null;
     this.#speech = null;
-    this.#action = null;
+    this.#proposals = [];
+    this.#lostWhileSaving = false;
     this.#deviceId = null;
-    this.#set({ phase: "idle", notice });
+    this.#set({ phase: "idle", notice, progress: null });
   }
 
   #set(change: Partial<VoiceState>) {
@@ -199,6 +248,10 @@ export class VoiceSession {
     this.#listeners.forEach((listener) => listener());
   }
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Try again.";

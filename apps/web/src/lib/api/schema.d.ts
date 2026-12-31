@@ -337,7 +337,7 @@ export interface components {
         };
         /**
          * CreateEvent
-         * @description An event as stored: the server adds which calendar it will go to.
+         * @description An event as stored: the server adds which calendar it goes to and what it overlaps.
          */
         CreateEvent: {
             /**
@@ -358,11 +358,22 @@ export interface components {
              */
             duration_minutes: number;
             /**
+             * Allow Clash
+             * @description Only true if the user said to keep this time despite a clash.
+             * @default false
+             */
+            allow_clash: boolean;
+            /**
              * Calendar
              * @default companion
              * @enum {string}
              */
             calendar: "companion" | "google";
+            /**
+             * Clashes With
+             * @default []
+             */
+            clashes_with: string[];
         };
         /**
          * DraftMessage
@@ -448,6 +459,8 @@ export interface components {
             text: string;
             /** Reply */
             reply: string;
+            /** Follow Up */
+            follow_up: string;
             /** Engine */
             engine: string;
             /**
@@ -455,7 +468,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            action: components["schemas"]["ActionOut"] | null;
+            /** Steps */
+            steps: components["schemas"]["StepOut"][];
+            /** Actions */
+            actions: components["schemas"]["ActionOut"][];
         };
         /**
          * MoveEvent
@@ -477,6 +493,12 @@ export interface components {
              * Format: date-time
              */
             new_starts_at: string;
+            /**
+             * Allow Clash
+             * @description Only true if the user said to keep this time despite a clash.
+             * @default false
+             */
+            allow_clash: boolean;
             /** Event Title */
             event_title: string;
             /**
@@ -490,6 +512,11 @@ export interface components {
              * @enum {string}
              */
             calendar: "companion" | "google";
+            /**
+             * Clashes With
+             * @default []
+             */
+            clashes_with: string[];
         };
         /** PlannerOut */
         PlannerOut: {
@@ -559,6 +586,13 @@ export interface components {
              * Format: date-time
              */
             remind_at: string;
+        };
+        /** StepOut */
+        StepOut: {
+            /** Text */
+            text: string;
+            /** Important */
+            important: boolean;
         };
         /** SubscriptionIn */
         SubscriptionIn: {

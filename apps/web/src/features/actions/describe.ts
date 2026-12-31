@@ -34,6 +34,7 @@ export function describe(payload: Payload, timeZone: string): Description {
         details: [
           { term: "When", value: formatDateTime(payload.starts_at, timeZone) },
           { term: "Length", value: formatDuration(payload.duration_minutes) },
+          ...clashDetail(payload.clashes_with),
           ...calendarDetail(payload.calendar),
         ],
       };
@@ -45,6 +46,7 @@ export function describe(payload: Payload, timeZone: string): Description {
         details: [
           { term: "From", value: formatDateTime(payload.current_starts_at, timeZone) },
           { term: "To", value: formatDateTime(payload.new_starts_at, timeZone) },
+          ...clashDetail(payload.clashes_with),
           ...calendarDetail(payload.calendar),
         ],
       };
@@ -63,6 +65,10 @@ export function describe(payload: Payload, timeZone: string): Description {
         details: [{ term: "To", value: payload.recipient }],
       };
   }
+}
+
+function clashDetail(titles: string[]) {
+  return titles.length > 0 ? [{ term: "Overlaps", value: titles.join(", ") }] : [];
 }
 
 /** Say so when an approval will change something outside this app. */

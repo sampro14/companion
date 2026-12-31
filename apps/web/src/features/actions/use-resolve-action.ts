@@ -12,7 +12,10 @@ export async function resolveAction(queryClient: QueryClient, actionId: string, 
       api.POST(`/v1/actions/{action_id}/${verb}`, { params: { path: { action_id: actionId } } }),
     );
     queryClient.setQueryData<Message[]>(queryKeys.messages, (messages) =>
-      messages?.map((m) => (m.action?.id === action.id ? { ...m, action } : m)),
+      messages?.map((message) => ({
+        ...message,
+        actions: message.actions.map((a) => (a.id === action.id ? action : a)),
+      })),
     );
     void queryClient.invalidateQueries({ queryKey: queryKeys.planner });
     return action;

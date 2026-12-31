@@ -17,6 +17,8 @@ const action: Action = {
     current_starts_at: "2027-01-01T05:30:00Z",
     new_starts_at: "2027-01-04T10:30:00Z",
     calendar: "companion",
+    allow_clash: false,
+    clashes_with: [],
   },
   failure_reason: null,
   created_at: "2026-12-30T04:30:00Z",
@@ -35,6 +37,14 @@ function renderCard(overrides: Partial<Action> = {}) {
 test("says when an approval will change Google Calendar", () => {
   renderCard({ payload: { ...action.payload, calendar: "google" } as Action["payload"] });
   expect(screen.getByText("Google Calendar")).toBeVisible();
+});
+
+test("says what an event would overlap", () => {
+  renderCard({
+    payload: { ...action.payload, clashes_with: ["Design review"] } as Action["payload"],
+  });
+  expect(screen.getByText("Overlaps")).toBeVisible();
+  expect(screen.getByText("Design review")).toBeVisible();
 });
 
 beforeEach(() => vi.restoreAllMocks());

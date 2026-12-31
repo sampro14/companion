@@ -3,14 +3,14 @@
 import { useEffect, useRef } from "react";
 
 import { Notice } from "@/components/notice";
-import { ActionCard } from "@/features/actions/action-card";
+import { ActionList } from "@/features/actions/action-list";
 import { VoiceStatus } from "@/features/voice/voice-status";
 
 import { Composer } from "./composer";
 import { useMessages, useSendMessage } from "./use-chat";
 
 const EXAMPLES = [
-  "Ravi ko Friday tak proposal bhejna hai",
+  "Ravi ko Friday tak proposal bhejna hai, aur Monday ko 4 baje call rakho",
   "Move the call with Ravi to Monday at 4",
   "kal shaam 6 baje bijli ka bill bharne ki yaad dilana",
 ];
@@ -67,8 +67,22 @@ export function Chat({ timeZone }: { timeZone: string }) {
             {messages.data?.map((message) => (
               <li key={message.id} className="flex flex-col gap-3">
                 <UserText>{message.text}</UserText>
+                {message.steps.length > 0 && (
+                  <ul aria-label="What I checked" className="flex max-w-prose flex-col gap-1">
+                    {message.steps.map((step, index) => (
+                      <li
+                        key={index}
+                        className={`border-l-2 pl-3 wrap-anywhere ${step.important ? "border-waiting font-medium" : "border-line text-muted"}`}
+                      >
+                        {step.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p className="max-w-prose wrap-anywhere whitespace-pre-line">{message.reply}</p>
-                {message.action && <ActionCard action={message.action} timeZone={timeZone} />}
+                {message.actions.length > 0 && (
+                  <ActionList actions={message.actions} timeZone={timeZone} />
+                )}
               </li>
             ))}
             {unsent && (

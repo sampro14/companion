@@ -4,6 +4,7 @@ import type { VoicePhase } from "./voice-session";
 import { useVoice } from "./voice-provider";
 
 const PHASES: Record<Exclude<VoicePhase, "idle">, { title: string; hint: string }> = {
+  starting: { title: "Starting the microphone…", hint: "Hold to cancel." },
   listening: { title: "Listening…", hint: "Tap when you're done, or hold to cancel." },
   thinking: { title: "Thinking…", hint: "Hold to cancel." },
   speaking: { title: "Speaking…", hint: "Tap to talk again, or hold to stop." },
@@ -17,7 +18,7 @@ const PHASES: Record<Exclude<VoicePhase, "idle">, { title: string; hint: string 
 
 /** What the voice assistant is doing and what a touch would do now. */
 export function VoiceStatus({ hideWhenIdle = false }: { hideWhenIdle?: boolean }) {
-  const { phase, notice, replyDelayMs, isAvailable } = useVoice();
+  const { phase, notice, replyDelayMs, progress, isAvailable } = useVoice();
   if (isAvailable === undefined) return null;
   if (hideWhenIdle && phase === "idle" && !notice) return null;
 
@@ -45,6 +46,7 @@ export function VoiceStatus({ hideWhenIdle = false }: { hideWhenIdle?: boolean }
         className={`w-fit font-semibold ${phase === "awaiting_approval" ? "rounded-full bg-waiting px-3 text-on-waiting" : "text-accent"}`}
       >
         {title}
+        {progress && ` ${progress.current} of ${progress.total}`}
       </p>
       <p className="text-muted">{hint}</p>
     </div>

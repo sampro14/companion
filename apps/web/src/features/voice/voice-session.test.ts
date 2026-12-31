@@ -6,6 +6,16 @@ import type { Recording } from "./recorder";
 import { APPROVAL_WINDOW_MS, VoiceSession } from "./voice-session";
 
 const action = { id: "a1", status: "pending" } as Action;
+const second = { id: "a2", status: "pending" } as Action;
+const answer = (change: Partial<Message> = {}) =>
+  ({
+    text: "hi",
+    reply: "Hello",
+    follow_up: "",
+    steps: [],
+    actions: [action],
+    ...change,
+  }) as Message;
 const audio = new Blob(["speech"]);
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
@@ -21,9 +31,9 @@ function setUp() {
       finish: () => endRecording({ audio, speechEndedAt: performance.now() }),
       cancel: cancelRecording,
     })),
-    send: vi.fn(async () => ({ text: "hi", reply: "Hello", action }) as Message),
-    resolve: vi.fn(async (_: Action, verb: string) => ({
-      ...action,
+    send: vi.fn(async () => answer()),
+    resolve: vi.fn(async (settled: Action, verb: string) => ({
+      ...settled,
       status: verb === "approve" ? ("executed" as const) : ("rejected" as const),
     })),
     speak: vi.fn((text: string) => {
@@ -147,6 +157,79 @@ describe("approval is safe", () => {
   });
 });
 
+describe("several proposals", () => {
+  function setUpTwo(change: Partial<Message> = {}) {
+    const t = setUp();
+    t.send.mockResolvedValue(answer({ actions: [action, second], ...change }));
+    return t;
+  }
+
+  test("each one is read out and settled by its own touch", async () => {
+    const t = setUpTwo({
+      steps: [
+        { text: "Checked Monday.", important: false },
+        { text: "3 pm is taken.", important: true },
+      ],
+      follow_up: "Which day is the call?",
+    });
+    await t.talk();
+    expect(t.spoken).toEqual(["3 pm is taken. 1 of 2. DETAILS"]);
+    await t.finishSpeech();
+    await t.touch("tap");
+    expect(t.phase()).toBe("reading");
+    expect(t.spoken.at(-1)).toBe("executed. 2 of 2. DETAILS");
+    expect(t.session.getState().progress).toEqual({ current: 2, total: 2 });
+
+    // The first approval must not carry over to a proposal that is still being read out.
+    await t.touch("tap");
+    expect(t.resolve).toHaveBeenCalledExactlyOnceWith(action, "approve");
+
+    await t.finishSpeech();
+    await t.touch("hold");
+    expect(t.resolve).toHaveBeenLastCalledWith(second, "reject");
+    expect(t.spoken.at(-1)).toBe("rejected. Which day is the call?");
+    await t.finishSpeech();
+    expect(t.session.getState()).toMatchObject({ phase: "idle", progress: null });
+  });
+
+  test("losing the device after the first one leaves the second pending", async () => {
+    const t = setUpTwo();
+    await t.talk();
+    await t.finishSpeech();
+    await t.touch("tap");
+    t.session.onDeviceLost("buds");
+    await flush();
+    expect(t.phase()).toBe("idle");
+    expect(t.session.getState().notice).toMatch(/nothing more was approved/);
+    expect(t.resolve).toHaveBeenCalledOnce();
+  });
+
+  test("losing the device while saving does not read out the next one", async () => {
+    const t = setUpTwo();
+    let save: (action: Action) => void = () => {};
+    t.resolve.mockReturnValue(new Promise((resolve) => (save = resolve as typeof save)));
+    await t.talk();
+    await t.finishSpeech();
+    await t.touch("tap");
+    expect(t.phase()).toBe("saving");
+    t.session.onDeviceLost("buds");
+    save({ ...action, status: "executed" });
+    await flush();
+    expect(t.phase()).toBe("idle");
+    expect(t.session.getState().notice).toMatch(/^executed\. .*nothing more was approved/);
+    expect(t.spoken.at(-1)).toBe("Tap to approve, or hold to dismiss.");
+  });
+
+  test("a proposal that can't be saved does not stop the next one", async () => {
+    const t = setUpTwo();
+    t.resolve.mockRejectedValueOnce(new Error("Try again in a moment."));
+    await t.talk();
+    await t.finishSpeech();
+    await t.touch("tap");
+    expect(t.spoken.at(-1)).toBe("Try again in a moment. 2 of 2. DETAILS");
+  });
+});
+
 test.each(["reading", "awaiting_approval"])("hold dismisses while %s", async (phase) => {
   const t = setUp();
   await t.talk();
@@ -166,7 +249,7 @@ test("double tap reads the proposal again, and approval waits for it", async () 
 
 test("a tap interrupts a spoken reply and listens again", async () => {
   const t = setUp();
-  t.send.mockResolvedValue({ text: "hi", reply: "Hello", action: null } as Message);
+  t.send.mockResolvedValue(answer({ actions: [] }));
   await t.talk();
   expect(t.phase()).toBe("speaking");
   await t.touch("tap");
@@ -189,7 +272,7 @@ test("a reply that arrives after cancelling is not spoken", async () => {
   t.send.mockReturnValue(new Promise((resolve) => (reply = resolve)));
   await t.talk();
   await t.touch("hold");
-  reply({ text: "hi", reply: "Hello", action } as Message);
+  reply(answer());
   await flush();
   expect(t.spoken).toEqual([]);
   expect(t.phase()).toBe("idle");
@@ -201,6 +284,32 @@ test("silence is not sent", async () => {
   await t.hearNothing();
   expect(t.send).not.toHaveBeenCalled();
   expect(t.session.getState().notice).toBe("I didn't hear anything.");
+});
+
+test("it says it is listening only once the microphone is open", async () => {
+  const t = setUp();
+  let open: (recording: Awaited<ReturnType<typeof t.record>>) => void = () => {};
+  t.record.mockReturnValue(new Promise((resolve) => (open = resolve)));
+  await t.touch("tap");
+  expect(t.phase()).toBe("starting");
+  // Too early to mean "I'm done", so it must not end the turn.
+  await t.touch("tap");
+  expect(t.phase()).toBe("starting");
+  open({ result: new Promise(() => {}), finish: vi.fn(), cancel: t.cancelRecording });
+  await flush();
+  expect(t.phase()).toBe("listening");
+});
+
+test("cancelling before the microphone opens releases it", async () => {
+  const t = setUp();
+  let open: (recording: Awaited<ReturnType<typeof t.record>>) => void = () => {};
+  t.record.mockReturnValue(new Promise((resolve) => (open = resolve)));
+  await t.touch("tap");
+  await t.touch("hold");
+  open({ result: new Promise(() => {}), finish: vi.fn(), cancel: t.cancelRecording });
+  await flush();
+  expect(t.cancelRecording).toHaveBeenCalledOnce();
+  expect(t.phase()).toBe("idle");
 });
 
 test("a blocked microphone is explained", async () => {

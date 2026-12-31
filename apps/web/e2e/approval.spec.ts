@@ -36,6 +36,22 @@ test("a task appears only after approval, and undo removes it", async ({ page })
   await expect(tasks.getByText("Approved tasks appear here.")).toBeVisible();
 });
 
+test("one message can propose several things, approved together", async ({ page }) => {
+  await page.goto("/");
+  await send(page, "Ravi ko Friday tak proposal bhejna hai, aur Monday ko 4 baje call rakho");
+  await expect(page.getByText("Needs approval")).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Approve all 2" }).click();
+  await expect(page.getByRole("heading", { name: "Task added" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Event created" })).toBeVisible();
+  await expect(page.getByText("Needs approval")).toHaveCount(0);
+
+  // The same time is now taken, so the assistant says so and proposes a free one.
+  await send(page, "Monday ko 4 baje Neha ke saath call rakho");
+  await expect(page.getByText(/4:00 pm on Monday .* clashes with/)).toBeVisible();
+  await expect(page.getByText("Needs approval")).toHaveCount(1);
+});
+
 test("a failed send can be retried without losing the message", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: REQUEST })).toBeVisible();

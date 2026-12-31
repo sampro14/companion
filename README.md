@@ -19,13 +19,27 @@ Language models misread people, and text they read can manipulate them. No promp
 | Newer changes aren't overwritten | A move runs only if the event is still where you last saw it, here and in Google | Competing moves, and an event edited in Google before the change arrives |
 | An outage doesn't lose or repeat a change | Changes wait in the database, and each new Google event has an id we chose | A fake Google that goes down or loses its replies |
 
+## One message, several steps
+
+![Two proposals from one Hinglish message, with a clash found and avoided](docs/images/agent.png)
+
+Ask for several things at once and each gets its own card. For each request the model runs in a short loop: it can look at a day or your tasks, propose actions, and correct any that the server refuses.
+
+- **Code checks the calendar, not the model.** A clash is refused with the nearest free times, and the model proposes one of those.
+- **You see what was found.** Notes like "3:00 pm clashes with Design review" come from the server, not from the model.
+- **Follow-ups work.** Answer "Which day?" with just "Monday".
+- **Every action keeps its own approval, log and undo.** "Approve all" is a shortcut for separate approvals.
+
+[Decision 7](docs/decisions/0007-one-agent-in-a-bounded-loop.md) explains why this is one agent and not several.
+
 ## How it fits together
 
 ```mermaid
 flowchart LR
     Web[Next.js web app] -->|message| API[FastAPI]
     API -->|text and calendar| P[Proposer: rules or Gemini]
-    P -->|typed proposal| API
+    P -->|typed proposals| API
+    API -->|refused: clash, free times| P
     API -->|store as pending| DB[(Postgres)]
     Web -->|approve| Gate[Approval gate]
     Gate -->|run once, log| DB
@@ -39,7 +53,7 @@ apps/
   api/                    FastAPI, SQLAlchemy, Alembic
     src/companion/
       actions/            Payload types, handlers and the approval gate
-      assistant/          Proposers (rules, Gemini) and message handling
+      assistant/          The agent loop, planning rules, voice and message handling
       identity/           Anonymous, isolated visitor sessions
       planner/            Tasks, events, reminders and drafts
       google/             Sign-in, client and two-way calendar sync
@@ -102,9 +116,9 @@ Voice needs a Gemini key. It uses your computer's microphone and speaker.
 
 1. **Tap** a device and speak in English or Hinglish. It stops listening when you do.
 2. It reads the proposal aloud, word for word from what is stored.
-3. **Tap** to approve, **hold** to dismiss, or **double tap** to hear it again.
+3. **Tap** to approve, **hold** to dismiss, or **double tap** to hear it again. Several proposals are read and answered one at a time.
 
-A tap counts as approval only after the whole proposal has been read out. Taking the device off, losing the connection or waiting too long approves nothing. The reasons are in [decision 6](docs/decisions/0006-tap-to-talk-voice.md).
+A tap counts as approval only after the whole proposal has been read out. Taking the device off, losing the connection or waiting too long approves nothing more. The reasons are in [decision 6](docs/decisions/0006-tap-to-talk-voice.md).
 
 ![A spoken Hinglish request, read back and waiting for a tap](docs/images/voice.png)
 
@@ -116,12 +130,15 @@ In a check with 8 recordings of synthetic Indian voices, including Hindi, all 8 
 
 | Request set | `gemini-3.5-flash-lite` | Built-in parser |
 | --- | --- | --- |
-| 16 common requests, used while tuning the instructions | 15 correct | 16 correct |
+| 16 common requests, used while tuning the instructions | 16 correct | 16 correct |
 | 14 looser requests, including questions about the calendar | 13 correct | Not designed for these |
+| 14 requests that need several steps, a free time or earlier messages, also used while tuning | 14 correct | 7 correct |
 
-In both misses the model guessed a time instead of asking. The server refuses both guesses (a move to the same time, and a reminder in the past), so neither would become a card.
+In the one miss, "Call with Ravi ko aage badhao" (push the call back), the model guessed half an hour later instead of asking when. That becomes a card, so you would see the guess before approving it.
 
-These are single runs on small sets from December 2026, and results vary by a request or so between runs. Read them as a smoke test, not a benchmark. Before tuning, the model scored 13 of 16: it guessed when it should have asked, and once picked the wrong event to move. The looser set later exposed a wrong answer about which day an event was on, which was fixed by giving the model the weekday.
+These are single runs on small sets from December 2026, and results vary by a request or so between runs. Read them as a smoke test, not a benchmark. Two examples of what testing found: the model gave the wrong weekday for an event until it was given the weekday, and "make that call at 5 instead" moved an unrelated event when the call was still waiting for approval.
+
+Choose a set with `make eval ARGS="--set agent"` (`common`, `harder` or `agent`).
 
 ## Privacy and abuse limits
 
@@ -135,6 +152,7 @@ These are single runs on small sets from December 2026, and results vary by a re
 
 - Google Calendar sync is tested against a simulated Google, not yet the live service.
 - The free Gemini tier allows only a few requests a minute, and Google may use its data to improve products. Use a paid key for a public demo.
+- Correcting a proposal that is still waiting adds a new card. Dismiss the old one yourself.
 - The built-in parser handles common phrases only.
 - An approved change that Google later refuses is shown in the planner, but its card still says it was done.
 
@@ -143,7 +161,7 @@ These are single runs on small sets from December 2026, and results vary by a re
 - [x] Approval gate, calendar, reminders and language understanding
 - [x] Simulated earbuds and glasses
 - [x] Voice, with approval by tapping an earbud
-- [ ] An agent that plans several steps
+- [x] An agent that plans several steps
 - [ ] Vision through the glasses camera
 - [ ] Memory: facts with a source and date that you can edit and delete
 - [ ] Larger evaluations, public demo and video

@@ -6,6 +6,8 @@ test.use({
   launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
 });
 
+const REQUEST = "Ravi ko Friday tak proposal bhejna hai, aur Monday ko 4 baje call rakho";
+
 const spoken = (page: Page) =>
   page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
 
@@ -24,7 +26,7 @@ test.beforeEach(async ({ page }) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
     expect(route.request().postDataBuffer()?.includes("WAVEfmt ")).toBe(true);
     const response = await page.request.post("/api/v1/messages", {
-      data: { client_id: crypto.randomUUID(), text: "Ravi ko Friday tak proposal bhejna hai" },
+      data: { client_id: crypto.randomUUID(), text: REQUEST },
     });
     return route.fulfill({ response });
   });
@@ -35,44 +37,50 @@ test.beforeEach(async ({ page }) => {
     .click();
 });
 
-test("talk through the earbuds, hear the proposal and tap to approve", async ({ page }) => {
-  const earbuds = page.getByRole("button", { name: "Touch the earbuds" });
-  const status = (text: string) => page.getByText(text).filter({ visible: true }).first();
+const status = (page: Page, text: string) => page.getByText(text).filter({ visible: true }).first();
 
+/** Tap, talk for a moment, then tap again. */
+async function talk(page: Page) {
+  const earbuds = page.getByRole("button", { name: "Touch the earbuds" });
   await earbuds.click();
-  await expect(status("Listening…")).toBeVisible();
+  await expect(status(page, "Listening…")).toBeVisible();
   await page.waitForTimeout(700);
   await earbuds.click();
-  await expect(status("Approve this?")).toBeVisible();
-  expect((await spoken(page))[0]).toMatch(
-    /^Add a task: Ravi ko proposal bhejna hai\. For: Ravi\. Due: Fri/,
-  );
+}
 
-  await earbuds.click();
-  await expect.poll(() => spoken(page)).toContain("Task added");
-  await expect(status("after you stopped talking")).toBeVisible();
+async function openPlanner(page: Page) {
   await page
     .getByRole("button", { name: "planner", exact: true })
     .filter({ visible: true })
     .click();
+}
+
+test("talk through the earbuds, hear each proposal and settle it by touch", async ({ page }) => {
+  const earbuds = page.getByRole("button", { name: "Touch the earbuds" });
+  await talk(page);
+  await expect(status(page, "Approve this? 1 of 2")).toBeVisible();
+  expect((await spoken(page))[0]).toMatch(
+    /^1 of 2\. Add a task: Ravi ko proposal bhejna hai\. For: Ravi\. Due: Fri/,
+  );
+
+  await earbuds.click();
+  await expect(status(page, "Approve this? 2 of 2")).toBeVisible();
+  expect((await spoken(page)).at(-2)).toMatch(/^Task added\. 2 of 2\. Create an event/);
+  await earbuds.press("Enter", { delay: 800 });
+  await expect.poll(() => spoken(page)).toContain("Dismissed");
+  await expect(status(page, "after you stopped talking")).toBeVisible();
+
+  await openPlanner(page);
   await expect(
     page.getByRole("region", { name: "Tasks" }).getByText("Ravi ko proposal bhejna hai"),
   ).toBeVisible();
 });
 
 test("taking the earbuds off before answering approves nothing", async ({ page }) => {
-  const earbuds = page.getByRole("button", { name: "Touch the earbuds" });
-  await earbuds.click();
-  await page.waitForTimeout(700);
-  await earbuds.click();
-  await expect(page.getByText("Approve this?").filter({ visible: true }).first()).toBeVisible();
+  await talk(page);
+  await expect(status(page, "Approve this?")).toBeVisible();
   await page.getByRole("region", { name: "Earbuds" }).getByLabel("Wearing").uncheck();
-  await expect(
-    page.getByText("nothing was approved").filter({ visible: true }).first(),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "planner", exact: true })
-    .filter({ visible: true })
-    .click();
+  await expect(status(page, "nothing was approved")).toBeVisible();
+  await openPlanner(page);
   await expect(page.getByText("Approved tasks appear here.")).toBeVisible();
 });
