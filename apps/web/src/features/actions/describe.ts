@@ -34,6 +34,7 @@ export function describe(payload: Payload, timeZone: string): Description {
         details: [
           { term: "When", value: formatDateTime(payload.starts_at, timeZone) },
           { term: "Length", value: formatDuration(payload.duration_minutes) },
+          ...calendarDetail(payload.calendar),
         ],
       };
     case "move_event":
@@ -44,6 +45,7 @@ export function describe(payload: Payload, timeZone: string): Description {
         details: [
           { term: "From", value: formatDateTime(payload.current_starts_at, timeZone) },
           { term: "To", value: formatDateTime(payload.new_starts_at, timeZone) },
+          ...calendarDetail(payload.calendar),
         ],
       };
     case "set_reminder":
@@ -61,4 +63,9 @@ export function describe(payload: Payload, timeZone: string): Description {
         details: [{ term: "To", value: payload.recipient }],
       };
   }
+}
+
+/** Say so when an approval will change something outside this app. */
+function calendarDetail(calendar?: "companion" | "google") {
+  return calendar === "google" ? [{ term: "In", value: "Google Calendar" }] : [];
 }

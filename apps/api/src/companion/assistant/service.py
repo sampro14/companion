@@ -127,7 +127,11 @@ async def _upcoming_events(
 ) -> tuple[EventRef, ...]:
     rows = await db.scalars(
         select(CalendarEvent)
-        .where(CalendarEvent.user_id == user_id, CalendarEvent.starts_at > now)
+        .where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.starts_at > now,
+            CalendarEvent.deleted_at.is_(None),
+        )
         .order_by(CalendarEvent.starts_at)
         .limit(CONTEXT_EVENTS)
     )

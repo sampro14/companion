@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from time import perf_counter
 
+import httpx2
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from google import genai
@@ -19,7 +20,11 @@ from companion.core.config import Settings, get_settings
 from companion.core.db import Db, create_engine, create_session_factory
 from companion.core.errors import DomainError
 from companion.core.logging import configure_logging, request_id_var
+from companion.google.client import GoogleClient
+from companion.google.router import router as google_router
+from companion.google.service import GoogleConnector
 from companion.identity.router import router as session_router
+from companion.notifications.router import router as push_router
 from companion.planner.router import router as planner_router
 
 logger = logging.getLogger(__name__)
@@ -43,7 +48,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_engine(settings.database_url)
         app.state.session_factory = create_session_factory(engine)
         app.state.proposer = build_proposer(settings)
-        yield
+        async with httpx2.AsyncClient(timeout=10) as http:
+            app.state.google = (
+                GoogleConnector(GoogleClient(settings, http), settings)
+                if settings.google_enabled
+                else None
+            )
+            yield
         await engine.dispose()
 
     app = FastAPI(
@@ -59,7 +70,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.dependency_overrides[get_settings] = lambda: settings
     app.middleware("http")(_log_requests)
     app.exception_handler(DomainError)(_handle_domain_error)
-    for router in (session_router, messages_router, actions_router, planner_router):
+    for router in (
+        session_router,
+        messages_router,
+        actions_router,
+        planner_router,
+        google_router,
+        push_router,
+    ):
         app.include_router(router)
 
     @app.get("/health/live", tags=["health"])

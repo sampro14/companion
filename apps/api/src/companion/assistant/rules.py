@@ -8,9 +8,9 @@ from datetime import datetime, time
 
 from companion.actions.payloads import (
     AddTask,
-    CreateEvent,
     DraftMessage,
     Proposal,
+    ProposeCreateEvent,
     ProposeMoveEvent,
     SetReminder,
 )
@@ -77,7 +77,7 @@ class RuleProposer:
             if when.day is None:
                 return Understanding(reply="Which day should I put that on?")
             return _offer(
-                CreateEvent(
+                ProposeCreateEvent(
                     title=_title(_EVENT_VERB.sub("", when.rest)) or "Meeting",
                     starts_at=datetime.combine(when.day, when.at, context.zone),
                 )

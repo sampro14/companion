@@ -99,7 +99,9 @@ async def undo(db: AsyncSession, user_id: uuid.UUID, action_id: uuid.UUID, now: 
         return action
     if action.status != ActionStatus.EXECUTED or action.result is None:
         raise Conflict("Only a completed action can be undone.")
-    await handlers.undo(db, user_id, payload_adapter.validate_python(action.payload), action.result)
+    await handlers.undo(
+        db, user_id, payload_adapter.validate_python(action.payload), action.result, now
+    )
     _set_status(action, ActionStatus.UNDONE, now)
     await db.commit()
     return action

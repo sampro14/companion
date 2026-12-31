@@ -25,5 +25,6 @@ def add_sample_events(db: AsyncSession, user: User, now: datetime) -> None:
                 title=title,
                 starts_at=starts_at,
                 ends_at=starts_at + timedelta(minutes=minutes),
+                is_sample=True,
             )
         )

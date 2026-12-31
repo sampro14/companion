@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import { Notice } from "@/components/notice";
 import { Chat } from "@/features/chat/chat";
+import { GoogleSignInResult } from "@/features/google/google-calendar";
 import { Planner } from "@/features/planner/planner";
+import { usePlanner } from "@/features/planner/use-planner";
 import { useDeleteSession, useSession } from "@/features/session/use-session";
 
 const VIEWS = ["chat", "planner"] as const;
@@ -33,6 +35,7 @@ export function Workspace() {
               className="min-h-11 rounded-lg px-3 capitalize aria-pressed:bg-bubble aria-pressed:font-semibold"
             >
               {name}
+              {name === "planner" && session.data && <DueCount />}
             </button>
           ))}
         </nav>
@@ -55,6 +58,7 @@ export function Workspace() {
       )}
       {session.isPending && <p className="p-8 text-muted">Opening your private demo…</p>}
 
+      {session.data && <GoogleSignInResult />}
       {session.data && (
         <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_22rem]">
           <main className={`min-h-0 lg:block ${view === "chat" ? "" : "hidden"}`}>
@@ -71,5 +75,16 @@ export function Workspace() {
         </div>
       )}
     </div>
+  );
+}
+
+/** On small screens the planner is hidden, so its tab says when a reminder is due. */
+function DueCount() {
+  const count = usePlanner().data?.reminders.filter((reminder) => reminder.is_due).length ?? 0;
+  if (count === 0) return null;
+  return (
+    <span className="ml-1.5 rounded-full bg-waiting px-2 text-sm font-semibold text-on-waiting normal-case">
+      {count} due
+    </span>
   );
 }

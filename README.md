@@ -16,7 +16,8 @@ Language models misread people, and text they read can manipulate them. No promp
 | It runs only once | The action and its status change commit together under a row lock | 20 approvals at the same moment create one task |
 | What you see is what runs | Cards are drawn from the stored payload, and a trigger blocks changes to it | Raw SQL that tries to swap the payload |
 | A retry never duplicates a request | Each message carries a client id with a unique constraint | 8 identical requests at once create one proposal |
-| Newer changes aren't overwritten | A move runs only if the event is still where you last saw it | Two competing moves of one event |
+| Newer changes aren't overwritten | A move runs only if the event is still where you last saw it, here and in Google | Competing moves, and an event edited in Google before the change arrives |
+| An outage doesn't lose or repeat a change | Changes wait in the database, and each new Google event has an id we chose | A fake Google that goes down or loses its replies |
 
 ## How it fits together
 
@@ -28,6 +29,9 @@ flowchart LR
     API -->|store as pending| DB[(Postgres)]
     Web -->|approve| Gate[Approval gate]
     Gate -->|run once, log| DB
+    DB --> Worker
+    Worker <-->|sync| Google[Google Calendar]
+    Worker -->|due reminders| Push[Browser notifications]
 ```
 
 ```
@@ -38,11 +42,15 @@ apps/
       assistant/          Proposers (rules, Gemini) and message handling
       identity/           Anonymous, isolated visitor sessions
       planner/            Tasks, events, reminders and drafts
+      google/             Sign-in, client and two-way calendar sync
+      notifications/      Web Push and due reminders
+      worker.py           Background jobs
       core/               Config, database, errors, logging
+    evals/                Requests with known answers
     migrations/
     tests/                unit/ and integration/ (real Postgres)
   web/                    Next.js, TypeScript, Tailwind
-    src/features/         chat, actions, planner, session
+    src/features/         chat, actions, planner, session, google, notifications
     src/lib/api/          Client with types generated from the API schema
     e2e/                  Playwright, desktop and mobile
 docs/decisions/           Why the main choices were made
@@ -63,18 +71,33 @@ To work on the code, you also need [uv](https://docs.astral.sh/uv/) and Node 24:
 make setup
 make dev-api   # one terminal
 make dev-web   # another terminal
+make dev-worker  # optional: reminders and Google sync
 make check     # lint, types and tests
 make e2e       # browser tests, with `make up` running
 ```
 
-By default a small built-in parser handles common phrases. For open-ended language, copy `.env.example` to `.env`, set `COMPANION_PROPOSER=gemini` and add a key.
+### Optional features
+
+Copy `.env.example` to `.env` to turn these on.
+
+| Feature | What it needs |
+| --- | --- |
+| Open-ended language, instead of the built-in phrase parser | A Gemini API key. Run `make eval` to score it. |
+| Reminder notifications when the app is closed | `make push-keys` |
+| Your real calendar | Google credentials: see [Connecting Google Calendar](docs/google-calendar.md) |
+
+## Privacy and abuse limits
+
+- Each visitor gets an anonymous session that expires after a week. "Delete my data" removes it at once.
+- Google tokens are encrypted, and disconnecting revokes them.
+- Logs hold ids and timings, never message text.
+- New sessions are limited per IP address. Only a keyed hash of the address is kept, for about an hour. Set `COMPANION_TRUSTED_PROXIES` to the number of proxies in front of the API.
 
 ## Current limits
 
-- The calendar is built in, with sample events. Google Calendar is not connected.
-- Reminders are stored and listed, but nothing notifies you yet.
-- The Gemini proposer is tested with simulated responses, not yet measured against the live model.
-- There is no limit on new sessions per IP address. Add one at the host or proxy before a public launch.
+- The Gemini and Google Calendar integrations are tested against simulated services, not yet against the live ones.
+- The built-in parser handles common phrases only.
+- An approved change that Google later refuses is shown in the planner, but its card still says it was done.
 
 ## Next
 

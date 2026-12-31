@@ -114,6 +114,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/planner/reminders/{reminder_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish Reminder */
+        post: operations["finish_reminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Google Status */
+        get: operations["get_google_status"];
+        put?: never;
+        post?: never;
+        /** Disconnect Google */
+        delete: operations["disconnect_google"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/google/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Google
+         * @description Submitted as a form, so the browser follows the redirect to Google.
+         */
+        post: operations["connect_google"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Push Config */
+        get: operations["get_push_config"];
+        put?: never;
+        /** Subscribe To Push */
+        post: operations["subscribe_to_push"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/push/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unsubscribe From Push */
+        post: operations["unsubscribe_from_push"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -213,7 +303,7 @@ export interface components {
         };
         /**
          * CreateEvent
-         * @description Put a new event on the user's calendar.
+         * @description An event as stored: the server adds which calendar it will go to.
          */
         CreateEvent: {
             /**
@@ -233,6 +323,12 @@ export interface components {
              * @default 30
              */
             duration_minutes: number;
+            /**
+             * Calendar
+             * @default companion
+             * @enum {string}
+             */
+            calendar: "companion" | "google";
         };
         /**
          * DraftMessage
@@ -280,6 +376,17 @@ export interface components {
              * Format: date-time
              */
             ends_at: string;
+            sync_state: components["schemas"]["SyncState"];
+        };
+        /** GoogleStatusOut */
+        GoogleStatusOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unavailable" | "disconnected" | "connected" | "needs_reconnect";
+            /** Last Synced At */
+            last_synced_at?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -343,6 +450,12 @@ export interface components {
              * Format: date-time
              */
             current_starts_at: string;
+            /**
+             * Calendar
+             * @default companion
+             * @enum {string}
+             */
+            calendar: "companion" | "google";
         };
         /** PlannerOut */
         PlannerOut: {
@@ -354,6 +467,11 @@ export interface components {
             reminders: components["schemas"]["ReminderOut"][];
             /** Drafts */
             drafts: components["schemas"]["DraftOut"][];
+        };
+        /** PushConfigOut */
+        PushConfigOut: {
+            /** Public Key */
+            public_key: string | null;
         };
         /** ReminderOut */
         ReminderOut: {
@@ -369,6 +487,8 @@ export interface components {
              * Format: date-time
              */
             remind_at: string;
+            /** Is Due */
+            is_due: boolean;
         };
         /** SessionIn */
         SessionIn: {
@@ -406,6 +526,24 @@ export interface components {
              */
             remind_at: string;
         };
+        /** SubscriptionIn */
+        SubscriptionIn: {
+            /** Endpoint */
+            endpoint: string;
+            keys: components["schemas"]["SubscriptionKeys"];
+        };
+        /** SubscriptionKeys */
+        SubscriptionKeys: {
+            /** P256Dh */
+            p256dh: string;
+            /** Auth */
+            auth: string;
+        };
+        /**
+         * SyncState
+         * @enum {string}
+         */
+        SyncState: "local" | "pending" | "synced" | "failed";
         /** TaskOut */
         TaskOut: {
             /**
@@ -419,6 +557,11 @@ export interface components {
             person: string | null;
             /** Due On */
             due_on: string | null;
+        };
+        /** UnsubscribeIn */
+        UnsubscribeIn: {
+            /** Endpoint */
+            endpoint: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -690,6 +833,214 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PlannerOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_reminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: string;
+            };
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_google_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_google: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_google: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_push_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfigOut"];
+                };
+            };
+        };
+    };
+    subscribe_to_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unsubscribe_from_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnsubscribeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

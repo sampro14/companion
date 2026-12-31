@@ -51,6 +51,8 @@ def settings(database_url: str) -> Settings:
         environment="test",
         database_url=database_url,
         proposer="rules",
+        # Every test client shares one address.
+        sessions_per_hour_per_ip=10_000,
     )
 
 

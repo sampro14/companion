@@ -54,3 +54,12 @@ test("deleting the session clears the conversation", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByText("Needs approval")).toHaveCount(0);
 });
+
+test("explains a cancelled Google sign-in once", async ({ page }) => {
+  await page.goto("/?google=failed");
+  const notice = page.getByText("Google Calendar wasn't connected.");
+  await expect(notice).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("What did you promise?")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});

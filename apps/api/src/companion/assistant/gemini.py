@@ -3,6 +3,7 @@ import json
 import logging
 from typing import Any
 
+import aiohttp
 import httpx2
 from google import genai
 from google.genai import errors, types
@@ -13,6 +14,9 @@ from companion.assistant.proposer import PROPOSAL_REPLY, Context, Understanding
 from companion.core.errors import ModelUnavailable
 
 logger = logging.getLogger(__name__)
+
+# The SDK uses aiohttp when it is installed and httpx2 otherwise.
+NETWORK_ERRORS = (aiohttp.ClientError, httpx2.HTTPError, TimeoutError)
 
 SYSTEM = """You help a busy professional in India capture follow-ups. They write in English or \
 Hinglish.
@@ -82,7 +86,7 @@ class GeminiProposer:
                         ),
                     ),
                 )
-        except (errors.APIError, httpx2.HTTPError, TimeoutError) as error:
+        except (*NETWORK_ERRORS, errors.APIError) as error:
             logger.warning("model_call_failed", extra={"fields": {"error": type(error).__name__}})
             raise ModelUnavailable(
                 "The assistant isn't responding right now. Try again in a moment."

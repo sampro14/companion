@@ -18,11 +18,20 @@ from companion.actions.payloads import (
     MoveEvent,
     Payload,
     Proposal,
+    ProposeCreateEvent,
     ProposeMoveEvent,
     SetReminder,
 )
 from companion.core.errors import Conflict, PolicyViolation
-from companion.planner.models import CalendarEvent, Draft, OwnedRecord, Reminder, Task
+from companion.google.service import is_connected
+from companion.planner.models import (
+    CalendarEvent,
+    Draft,
+    OwnedRecord,
+    Reminder,
+    SyncState,
+    Task,
+)
 
 MAX_AHEAD = timedelta(days=366)
 
@@ -40,6 +49,12 @@ async def prepare(
             new_starts_at=proposal.new_starts_at,
             event_title=event.title,
             current_starts_at=event.starts_at,
+            calendar="google" if event.google_event_id else "companion",
+        )
+    elif isinstance(proposal, ProposeCreateEvent):
+        payload = CreateEvent(
+            **proposal.model_dump(),
+            calendar="google" if await is_connected(db, user_id) else "companion",
         )
     else:
         payload = proposal
@@ -64,15 +79,20 @@ async def execute(
                 ),
             )
         case CreateEvent():
-            return await _create(
-                db,
-                CalendarEvent(
-                    user_id=user_id,
-                    title=payload.title,
-                    starts_at=payload.starts_at,
-                    ends_at=payload.starts_at + timedelta(minutes=payload.duration_minutes),
-                ),
+            event = CalendarEvent(
+                id=uuid.uuid4(),
+                user_id=user_id,
+                title=payload.title,
+                starts_at=payload.starts_at,
+                ends_at=payload.starts_at + timedelta(minutes=payload.duration_minutes),
             )
+            if payload.calendar == "google":
+                if not await is_connected(db, user_id):
+                    raise Conflict("Google Calendar is no longer connected.")
+                # We choose Google's id, so sending the event twice cannot create two.
+                event.google_event_id = event.id.hex
+                event.sync_state = SyncState.PENDING
+            return await _create(db, event)
         case SetReminder():
             return await _create(
                 db, Reminder(user_id=user_id, title=payload.title, remind_at=payload.remind_at)
@@ -95,14 +115,14 @@ async def execute(
 
 
 async def undo(
-    db: AsyncSession, user_id: uuid.UUID, payload: Payload, result: dict[str, Any]
+    db: AsyncSession, user_id: uuid.UUID, payload: Payload, result: dict[str, Any], now: datetime
 ) -> None:
     record_id = uuid.UUID(result["record_id"])
     match payload:
         case AddTask():
             await _delete(db, Task, user_id, record_id)
         case CreateEvent():
-            await _delete(db, CalendarEvent, user_id, record_id)
+            await _delete_event(db, user_id, record_id, now)
         case SetReminder():
             await _delete(db, Reminder, user_id, record_id)
         case DraftMessage():
@@ -151,11 +171,33 @@ async def _delete[T: OwnedRecord](
         raise Conflict("There is nothing left to undo.")
 
 
+async def _delete_event(
+    db: AsyncSession, user_id: uuid.UUID, event_id: uuid.UUID, now: datetime
+) -> None:
+    event = await _find_event(db, user_id, event_id, lock=True)
+    if event is None:
+        raise Conflict("There is nothing left to undo.")
+    if event.google_event_id is None:
+        await db.delete(event)
+    else:
+        event.deleted_at = now
+        _mark_changed(event)
+    await db.flush()
+
+
+def _mark_changed(event: CalendarEvent) -> None:
+    event.revision += 1
+    if event.google_event_id is not None:
+        event.sync_state = SyncState.PENDING
+
+
 async def _find_event(
     db: AsyncSession, user_id: uuid.UUID, event_id: uuid.UUID, *, lock: bool = False
 ) -> CalendarEvent | None:
     query = select(CalendarEvent).where(
-        CalendarEvent.id == event_id, CalendarEvent.user_id == user_id
+        CalendarEvent.id == event_id,
+        CalendarEvent.user_id == user_id,
+        CalendarEvent.deleted_at.is_(None),
     )
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
@@ -180,4 +222,5 @@ async def _move(
     duration = event.ends_at - event.starts_at
     event.starts_at = target
     event.ends_at = target + duration
+    _mark_changed(event)
     await db.flush()

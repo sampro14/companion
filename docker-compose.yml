@@ -17,21 +17,44 @@ services:
 
   migrate:
     profiles: [full]
+    # The api and worker services run this same image.
     build: ./apps/api
+    image: companion-api
     command: ["alembic", "upgrade", "head"]
     environment: &api-env
       COMPANION_DATABASE_URL: postgresql+psycopg://companion:companion@db:5432/companion
-      COMPANION_PROPOSER: ${COMPANION_PROPOSER:-rules}
+      # Bare names are passed through from .env only when they are set there.
+      COMPANION_PROPOSER:
       COMPANION_GEMINI_API_KEY:
-      COMPANION_GEMINI_MODEL: ${COMPANION_GEMINI_MODEL:-gemini-3.8-flash}
+      COMPANION_GEMINI_MODEL:
+      COMPANION_SECRET_KEY:
+      COMPANION_PUBLIC_URL:
+      COMPANION_GOOGLE_CLIENT_ID:
+      COMPANION_GOOGLE_CLIENT_SECRET:
+      COMPANION_VAPID_PRIVATE_KEY:
+      COMPANION_VAPID_PUBLIC_KEY:
+      COMPANION_VAPID_SUBJECT:
+      COMPANION_SESSIONS_PER_HOUR_PER_IP:
     depends_on:
       db: { condition: service_healthy }
 
   api:
     profiles: [full]
-    build: ./apps/api
+    image: companion-api
+    pull_policy: never
     environment: *api-env
     ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    profiles: [full]
+    image: companion-api
+    pull_policy: never
+    command: ["python", "-m", "companion.worker"]
+    environment: *api-env
+    healthcheck: { disable: true }
+    restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
 

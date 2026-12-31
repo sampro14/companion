@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
+# "companion" is the built-in calendar.
+Calendar = Literal["companion", "google"]
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
@@ -23,13 +25,19 @@ class AddTask(_Payload):
     due_on: date | None = None
 
 
-class CreateEvent(_Payload):
+class ProposeCreateEvent(_Payload):
     """Put a new event on the user's calendar."""
 
     kind: Literal["create_event"] = "create_event"
     title: Title
     starts_at: AwareDatetime
     duration_minutes: int = Field(default=30, ge=5, le=1440)
+
+
+class CreateEvent(ProposeCreateEvent):
+    """An event as stored: the server adds which calendar it will go to."""
+
+    calendar: Calendar = "companion"
 
 
 class SetReminder(_Payload):
@@ -61,13 +69,14 @@ class MoveEvent(ProposeMoveEvent):
 
     event_title: Title
     current_starts_at: AwareDatetime
+    calendar: Calendar = "companion"
 
 
 # What a model may ask for.
-Proposal = AddTask | CreateEvent | ProposeMoveEvent | SetReminder | DraftMessage
+Proposal = AddTask | ProposeCreateEvent | ProposeMoveEvent | SetReminder | DraftMessage
 PROPOSAL_TYPES: tuple[type[Proposal], ...] = (
     AddTask,
-    CreateEvent,
+    ProposeCreateEvent,
     ProposeMoveEvent,
     SetReminder,
     DraftMessage,

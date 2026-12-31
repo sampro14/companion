@@ -16,6 +16,7 @@ const action: Action = {
     event_title: "Call with Ravi",
     current_starts_at: "2027-01-01T05:30:00Z",
     new_starts_at: "2027-01-04T10:30:00Z",
+    calendar: "companion",
   },
   failure_reason: null,
   created_at: "2026-12-30T04:30:00Z",
@@ -30,6 +31,11 @@ function renderCard(overrides: Partial<Action> = {}) {
     </QueryClientProvider>,
   );
 }
+
+test("says when an approval will change Google Calendar", () => {
+  renderCard({ payload: { ...action.payload, calendar: "google" } as Action["payload"] });
+  expect(screen.getByText("Google Calendar")).toBeVisible();
+});
 
 beforeEach(() => vi.restoreAllMocks());
 

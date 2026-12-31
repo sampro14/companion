@@ -3,11 +3,13 @@ from datetime import date, datetime
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import select, update
 
+from companion.core.clock import Now
 from companion.core.db import Db
+from companion.core.errors import NotFound
 from companion.identity.service import CurrentUser
-from companion.planner.models import CalendarEvent, Draft, Reminder, Task
+from companion.planner.models import CalendarEvent, Draft, Reminder, SyncState, Task
 
 router = APIRouter(prefix="/v1/planner", tags=["planner"])
 
@@ -30,11 +32,13 @@ class EventOut(_Out):
     title: str
     starts_at: datetime
     ends_at: datetime
+    sync_state: SyncState
 
 
 class ReminderOut(_Out):
     title: str
     remind_at: datetime
+    is_due: bool
 
 
 class DraftOut(_Out):
@@ -50,7 +54,7 @@ class PlannerOut(BaseModel):
 
 
 @router.get("")
-async def get_planner(db: Db, user: CurrentUser) -> PlannerOut:
+async def get_planner(db: Db, user: CurrentUser, now: Now) -> PlannerOut:
     tasks = await db.scalars(
         select(Task)
         .where(Task.user_id == user.id)
@@ -59,13 +63,13 @@ async def get_planner(db: Db, user: CurrentUser) -> PlannerOut:
     )
     events = await db.scalars(
         select(CalendarEvent)
-        .where(CalendarEvent.user_id == user.id)
+        .where(CalendarEvent.user_id == user.id, CalendarEvent.deleted_at.is_(None))
         .order_by(CalendarEvent.starts_at)
         .limit(LIMIT)
     )
     reminders = await db.scalars(
         select(Reminder)
-        .where(Reminder.user_id == user.id)
+        .where(Reminder.user_id == user.id, Reminder.done_at.is_(None))
         .order_by(Reminder.remind_at)
         .limit(LIMIT)
     )
@@ -75,6 +79,22 @@ async def get_planner(db: Db, user: CurrentUser) -> PlannerOut:
     return PlannerOut(
         tasks=[TaskOut.model_validate(row) for row in tasks],
         events=[EventOut.model_validate(row) for row in events],
-        reminders=[ReminderOut.model_validate(row) for row in reminders],
+        reminders=[
+            ReminderOut(id=r.id, title=r.title, remind_at=r.remind_at, is_due=r.remind_at <= now)
+            for r in reminders
+        ],
         drafts=[DraftOut.model_validate(row) for row in drafts],
     )
+
+
+@router.post("/reminders/{reminder_id}/done", status_code=204)
+async def finish_reminder(reminder_id: uuid.UUID, db: Db, user: CurrentUser, now: Now) -> None:
+    found = await db.scalar(
+        update(Reminder)
+        .where(Reminder.id == reminder_id, Reminder.user_id == user.id)
+        .values(done_at=now)
+        .returning(Reminder.id)
+    )
+    if found is None:
+        raise NotFound("No such reminder.")
+    await db.commit()
