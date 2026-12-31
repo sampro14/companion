@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#f4f6f5, #121917);
+  --surface: light-dark(#ffffff, #1b2422);
+  --bubble: light-dark(#dfe8e5, #2a3633);
+  --ink: light-dark(#15211e, #e6edea);
+  --muted: light-dark(#55645f, #9fb0aa);
+  --line: light-dark(#d5dedb, #2e3a37);
+  --line-strong: light-dark(#7d8d88, #6b7c76);
+  --accent: light-dark(#0b6b57, #63cdb2);
+  --on-accent: light-dark(#ffffff, #07231c);
+  /* Marigold is used only for things waiting on the user. */
+  --waiting: light-dark(#f0a81c, #e9a62a);
+  --on-waiting: #2b1c00;
+  --danger: light-dark(#a3271b, #ff9d8f);
+  --danger-soft: light-dark(#fbe6e2, #3c1f1b);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-bubble: var(--bubble);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-waiting: var(--waiting);
+  --color-on-waiting: var(--on-waiting);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: var(--font-mukta), system-ui, sans-serif;
+  --font-display: var(--font-anek), system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-ink;
+  }
+  button {
+    @apply cursor-pointer disabled:cursor-not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@utility button-primary {
+  @apply min-h-11 rounded-xl bg-accent px-5 font-semibold text-on-accent hover:opacity-90 disabled:opacity-50;
+}
+
+@utility button-quiet {
+  @apply min-h-11 rounded-xl border border-line-strong px-4 py-1.5 text-ink hover:bg-bubble disabled:opacity-50;
+}

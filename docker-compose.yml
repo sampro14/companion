@@ -1,0 +1,48 @@
+name: companion
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: companion
+      POSTGRES_PASSWORD: companion
+      POSTGRES_DB: companion
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["db-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U companion"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    profiles: [full]
+    build: ./apps/api
+    command: ["alembic", "upgrade", "head"]
+    environment: &api-env
+      COMPANION_DATABASE_URL: postgresql+psycopg://companion:companion@db:5432/companion
+      COMPANION_PROPOSER: ${COMPANION_PROPOSER:-rules}
+      COMPANION_GEMINI_API_KEY:
+      COMPANION_GEMINI_MODEL: ${COMPANION_GEMINI_MODEL:-gemini-3.8-flash}
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    profiles: [full]
+    build: ./apps/api
+    environment: *api-env
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    profiles: [full]
+    build:
+      context: ./apps/web
+      args: { API_ORIGIN: "http://api:8000" }
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  db-data:
