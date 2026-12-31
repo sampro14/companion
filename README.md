@@ -50,7 +50,7 @@ apps/
     migrations/
     tests/                unit/ and integration/ (real Postgres)
   web/                    Next.js, TypeScript, Tailwind
-    src/features/         chat, actions, planner, devices, session, google, notifications
+    src/features/         chat, voice, actions, planner, devices, session, google, notifications
     src/lib/api/          Client with types generated from the API schema
     e2e/                  Playwright, desktop and mobile
 docs/decisions/           Why the main choices were made
@@ -82,7 +82,7 @@ Copy `.env.example` to `.env` to turn these on.
 
 | Feature | What it needs |
 | --- | --- |
-| Open-ended language, instead of the built-in phrase parser | A Gemini API key. Run `make eval` to score it. |
+| Voice, and open-ended language instead of the built-in phrase parser | A Gemini API key. Run `make eval` to score it. |
 | Reminder notifications when the app is closed | `make push-keys` |
 | Your real calendar | Google credentials: see [Connecting Google Calendar](docs/google-calendar.md) |
 
@@ -96,7 +96,19 @@ The assistant is being built for earbuds and smart glasses. There is no hardware
 - Devices can fail on demand: come off, lose their connection or run out of battery. Touches then do nothing, and an unfinished gesture is dropped.
 - The app sees only the [`Device`](apps/web/src/features/devices/device.ts) interface, so real hardware would be one more implementation.
 
-Gestures are received and logged, but they do not control the assistant yet. That comes with voice.
+### Talking to it
+
+Voice needs a Gemini key. It uses your computer's microphone and speaker.
+
+1. **Tap** a device and speak in English or Hinglish. It stops listening when you do.
+2. It reads the proposal aloud, word for word from what is stored.
+3. **Tap** to approve, **hold** to dismiss, or **double tap** to hear it again.
+
+A tap counts as approval only after the whole proposal has been read out. Taking the device off, losing the connection or waiting too long approves nothing. The reasons are in [decision 6](docs/decisions/0006-tap-to-talk-voice.md).
+
+![A spoken Hinglish request, read back and waiting for a tap](docs/images/voice.png)
+
+In a check with 8 recordings of synthetic Indian voices, including Hindi, all 8 led to the right action or answer. Replies started 3.0 to 5.5 seconds after the speech ended, with a median of about 4. Real voices, accents and background noise are not measured yet.
 
 ## How well it understands requests
 
@@ -116,6 +128,7 @@ These are single runs on small sets from December 2026, and results vary by a re
 - Each visitor gets an anonymous session that expires after a week. "Delete my data" removes it at once.
 - Google tokens are encrypted, and disconnecting revokes them.
 - Logs hold ids and timings, never message text.
+- Voice recordings go to the speech model and are not stored.
 - New sessions are limited per IP address. Only a keyed hash of the address is kept, for about an hour. Set `COMPANION_TRUSTED_PROXIES` to the number of proxies in front of the API.
 
 ## Current limits
@@ -129,7 +142,7 @@ These are single runs on small sets from December 2026, and results vary by a re
 
 - [x] Approval gate, calendar, reminders and language understanding
 - [x] Simulated earbuds and glasses
-- [ ] Voice, with approval by tapping an earbud
+- [x] Voice, with approval by tapping an earbud
 - [ ] An agent that plans several steps
 - [ ] Vision through the glasses camera
 - [ ] Memory: facts with a source and date that you can edit and delete

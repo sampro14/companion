@@ -1,5 +1,7 @@
 "use client";
 
+import { VoiceStatus } from "@/features/voice/voice-status";
+
 import type { DeviceEvent } from "./device";
 import { DeviceCard } from "./device-card";
 import { useDevices } from "./devices-provider";
@@ -29,8 +31,9 @@ export function DevicesPanel() {
   return (
     <div className="flex flex-col gap-6">
       <p id="gesture-help" className="text-muted">
-        These devices are simulated. Tap, double tap, or press and hold one.
+        These devices are simulated. They use this computer&apos;s microphone and speaker.
       </p>
+      <VoiceStatus />
       {devices.map((device) => (
         <DeviceCard key={device.id} device={device} />
       ))}

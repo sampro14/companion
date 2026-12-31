@@ -17,6 +17,7 @@ from companion.assistant.gemini import GeminiProposer
 from companion.assistant.proposer import Proposer
 from companion.assistant.router import router as messages_router
 from companion.assistant.rules import RuleProposer
+from companion.assistant.transcriber import GeminiTranscriber, Transcriber
 from companion.core.config import Settings, get_settings
 from companion.core.db import Db, create_engine, create_session_factory
 from companion.core.errors import DomainError
@@ -33,19 +34,34 @@ logger = logging.getLogger(__name__)
 _REQUEST_ID = re.compile(r"[\w-]{1,64}")
 
 
-def build_proposer(settings: Settings) -> Proposer:
-    if settings.proposer == "gemini" and settings.gemini_api_key:
-        client = genai.Client(
-            api_key=settings.gemini_api_key.get_secret_value(),
-            # One quick second try when the model is overloaded. Quota errors are not retried.
-            http_options=types.HttpOptions(
-                retry_options=types.HttpRetryOptions(
-                    attempts=2, initial_delay=1, http_status_codes=[500, 502, 503]
-                )
-            ),
-        )
-        return GeminiProposer(client, settings.gemini_model, settings.model_timeout_seconds)
-    return RuleProposer()
+def build_client(settings: Settings) -> genai.Client | None:
+    if settings.proposer != "gemini" or not settings.gemini_api_key:
+        return None
+    return genai.Client(
+        api_key=settings.gemini_api_key.get_secret_value(),
+        # One quick second try when the model is overloaded. Quota errors are not retried.
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(
+                attempts=2, initial_delay=1, http_status_codes=[500, 502, 503]
+            )
+        ),
+    )
+
+
+def build_proposer(settings: Settings, client: genai.Client | None) -> Proposer:
+    if client is None:
+        return RuleProposer()
+    return GeminiProposer(client, settings.gemini_model, settings.model_timeout_seconds)
+
+
+def build_transcriber(settings: Settings, client: genai.Client | None) -> Transcriber | None:
+    if client is None:
+        return None
+    return GeminiTranscriber(
+        client,
+        (settings.gemini_speech_model, settings.gemini_model),
+        settings.speech_timeout_seconds,
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -56,7 +72,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings.database_url)
         app.state.session_factory = create_session_factory(engine)
-        app.state.proposer = build_proposer(settings)
+        client = build_client(settings)
+        app.state.proposer = build_proposer(settings, client)
+        app.state.transcriber = build_transcriber(settings, client)
         async with httpx2.AsyncClient(timeout=10) as http:
             app.state.google = (
                 GoogleConnector(GoogleClient(settings, http), settings)

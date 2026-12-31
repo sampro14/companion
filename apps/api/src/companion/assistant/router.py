@@ -2,16 +2,18 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request, UploadFile
 from pydantic import BaseModel, StringConstraints
 
 from companion.actions.schemas import ActionOut
 from companion.assistant import service
 from companion.assistant.models import Message
 from companion.assistant.proposer import Proposer
+from companion.assistant.transcriber import MAX_BYTES, Transcriber, check_recording
 from companion.core.clock import Now
 from companion.core.config import Settings, get_settings
 from companion.core.db import Db
+from companion.core.errors import NotFound
 from companion.identity.service import CurrentUser
 
 router = APIRouter(prefix="/v1/messages", tags=["messages"])
@@ -65,3 +67,35 @@ async def send_message(
 @router.get("")
 async def get_messages(db: Db, user: CurrentUser, now: Now) -> list[MessageOut]:
     return [MessageOut.from_model(m, now) for m in await service.list_messages(db, user.id)]
+
+
+class VoiceStatusOut(BaseModel):
+    available: bool
+
+
+@router.get("/voice")
+async def get_voice_status(request: Request, user: CurrentUser) -> VoiceStatusOut:
+    return VoiceStatusOut(available=request.app.state.transcriber is not None)
+
+
+@router.post("/voice")
+async def send_recording(
+    client_id: Annotated[uuid.UUID, Form()],
+    audio: UploadFile,
+    request: Request,
+    db: Db,
+    user: CurrentUser,
+    now: Now,
+    proposer: Annotated[Proposer, Depends(get_proposer)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MessageOut:
+    """The text is empty in the response if nothing was said."""
+    transcriber: Transcriber | None = request.app.state.transcriber
+    if transcriber is None:
+        raise NotFound("Voice is not set up on this server.")
+    wav = await audio.read(MAX_BYTES + 1)
+    check_recording(wav)
+    message = await service.handle_recording(
+        db, user, client_id, wav, now, transcriber, proposer, settings
+    )
+    return MessageOut.from_model(message, now)

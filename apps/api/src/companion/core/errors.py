@@ -30,6 +30,11 @@ class PolicyViolation(DomainError):
     code = "policy_violation"
 
 
+class InvalidAudio(DomainError):
+    status = 422
+    code = "invalid_audio"
+
+
 class RateLimited(DomainError):
     status = 429
     code = "rate_limited"

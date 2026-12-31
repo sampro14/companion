@@ -46,6 +46,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/messages/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Voice Status */
+        get: operations["get_voice_status"];
+        put?: never;
+        /**
+         * Send Recording
+         * @description The text is empty in the response if nothing was said.
+         */
+        post: operations["send_recording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/actions/{action_id}/approve": {
         parameters: {
             query?: never;
@@ -300,6 +321,19 @@ export interface components {
             person?: string | null;
             /** Due On */
             due_on?: string | null;
+        };
+        /** Body_send_recording */
+        Body_send_recording: {
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /**
+             * Audio
+             * Format: binary
+             */
+            audio: string;
         };
         /**
          * CreateEvent
@@ -576,6 +610,11 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VoiceStatusOut */
+        VoiceStatusOut: {
+            /** Available */
+            available: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -692,6 +731,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_voice_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_recording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                companion_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_send_recording"];
             };
         };
         responses: {

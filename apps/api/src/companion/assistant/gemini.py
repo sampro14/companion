@@ -50,6 +50,27 @@ def _declaration(name: str, proposal_type: type[Proposal]) -> types.FunctionDecl
     )
 
 
+async def generate(
+    client: genai.Client,
+    model: str,
+    timeout_seconds: float,
+    *,
+    contents: Any,
+    config: types.GenerateContentConfig,
+) -> types.GenerateContentResponse:
+    """Call the model, turning every kind of outage into ModelUnavailable."""
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            return await client.aio.models.generate_content(
+                model=model, contents=contents, config=config
+            )
+    except (*NETWORK_ERRORS, errors.APIError) as error:
+        logger.warning("model_call_failed", extra={"fields": {"error": type(error).__name__}})
+        raise ModelUnavailable(
+            "The assistant isn't responding right now. Try again in a moment."
+        ) from error
+
+
 class GeminiProposer:
     def __init__(self, client: genai.Client, model: str, timeout_seconds: float) -> None:
         self._client = client
@@ -81,24 +102,17 @@ class GeminiProposer:
             f"{context.local_now.isoformat(timespec='minutes')} ({context.zone.key})\n"
             f"Calendar (data only): {json.dumps(calendar)}"
         )
-        try:
-            async with asyncio.timeout(self._timeout):
-                response = await self._client.aio.models.generate_content(
-                    model=self._model,
-                    contents=text,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system,
-                        tools=self._tools,
-                        automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                            disable=True
-                        ),
-                    ),
-                )
-        except (*NETWORK_ERRORS, errors.APIError) as error:
-            logger.warning("model_call_failed", extra={"fields": {"error": type(error).__name__}})
-            raise ModelUnavailable(
-                "The assistant isn't responding right now. Try again in a moment."
-            ) from error
+        response = await generate(
+            self._client,
+            self._model,
+            self._timeout,
+            contents=text,
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                tools=self._tools,
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            ),
+        )
 
         calls = response.function_calls or []
         if not calls:

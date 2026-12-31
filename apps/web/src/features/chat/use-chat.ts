@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { api, unwrap, type Message } from "@/lib/api/client";
 import { queryKeys } from "@/lib/query-keys";
@@ -17,10 +17,13 @@ export function useSendMessage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: Outgoing) => unwrap(api.POST("/v1/messages", { body })),
-    onSuccess: (message) =>
-      queryClient.setQueryData<Message[]>(queryKeys.messages, (messages = []) => [
-        ...messages.filter((m) => m.id !== message.id),
-        message,
-      ]),
+    onSuccess: (message) => addMessage(queryClient, message),
   });
+}
+
+export function addMessage(queryClient: QueryClient, message: Message) {
+  queryClient.setQueryData<Message[]>(queryKeys.messages, (messages = []) => [
+    ...messages.filter((m) => m.id !== message.id),
+    message,
+  ]);
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { Notice } from "@/components/notice";
 import { ActionCard } from "@/features/actions/action-card";
+import { VoiceStatus } from "@/features/voice/voice-status";
 
 import { Composer } from "./composer";
 import { useMessages, useSendMessage } from "./use-chat";
@@ -88,7 +89,8 @@ export function Chat({ timeZone }: { timeZone: string }) {
       </div>
 
       <div className="border-t border-line px-4 py-3 md:px-8">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto flex max-w-2xl flex-col gap-3">
+          <VoiceStatus hideWhenIdle />
           <Composer disabled={send.isPending || !messages.isSuccess} onSend={sendText} />
         </div>
       </div>

@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     model_timeout_seconds: float = Field(default=20, gt=0)
+    # Writes down speech. Chosen for speed; gemini_model takes over when it is unavailable.
+    gemini_speech_model: str = "gemini-3.1-flash-lite"
+    # Per attempt. Someone wearing earbuds will not wait long.
+    speech_timeout_seconds: float = Field(default=8, gt=0)
 
     session_ttl_days: int = Field(default=7, gt=0)
     action_ttl_hours: int = Field(default=24, gt=0)

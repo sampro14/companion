@@ -29,7 +29,10 @@ export async function registerSubscription(subscription: PushSubscription): Prom
   const { endpoint, keys } = subscription.toJSON();
   await unwrap(
     api.POST("/v1/push", {
-      body: { endpoint: endpoint ?? "", keys: { p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "" } },
+      body: {
+        endpoint: endpoint ?? "",
+        keys: { p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "" },
+      },
     }),
   );
 }

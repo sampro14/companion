@@ -4,4 +4,5 @@ export const queryKeys = {
   planner: ["planner"],
   google: ["google"],
   push: ["push"],
+  voice: ["voice"],
 } as const;

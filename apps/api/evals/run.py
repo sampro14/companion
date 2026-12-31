@@ -13,7 +13,7 @@ from companion.actions.payloads import Proposal
 from companion.assistant.proposer import Proposer, Understanding
 from companion.core.config import get_settings
 from companion.core.errors import ModelUnavailable
-from companion.main import build_proposer
+from companion.main import build_client, build_proposer
 from evals.cases import CONTEXT, HARDER, NEEDS_A_QUESTION, UNDERSTOOD
 
 WORDING = {"title", "body", "person"}
@@ -30,7 +30,8 @@ def facts(proposal: Proposal | None) -> dict[str, object] | None:
 
 
 async def main(per_minute: float, harder: bool) -> int:
-    proposer: Proposer = build_proposer(get_settings())
+    settings = get_settings()
+    proposer: Proposer = build_proposer(settings, build_client(settings))
     cases: list[tuple[str, Proposal | str | None]] = (
         HARDER if harder else [*UNDERSTOOD, *((text, None) for text in NEEDS_A_QUESTION)]
     )

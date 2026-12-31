@@ -9,6 +9,7 @@ import { DevicesProvider } from "@/features/devices/devices-provider";
 import { GoogleSignInResult } from "@/features/google/google-calendar";
 import { Planner } from "@/features/planner/planner";
 import { usePlanner } from "@/features/planner/use-planner";
+import { VoiceProvider } from "@/features/voice/voice-provider";
 import { useDeleteSession, useSession } from "@/features/session/use-session";
 
 const PANELS = ["planner", "devices"] as const;
@@ -43,7 +44,7 @@ export function Workspace() {
                 type="button"
                 aria-pressed={name === "chat" ? isChatOpen : !isChatOpen && panel === name}
                 onClick={() => open(name)}
-                className="min-h-11 rounded-lg px-2 sm:px-3 capitalize aria-pressed:bg-bubble aria-pressed:font-semibold"
+                className="min-h-11 rounded-lg px-1.5 min-[24rem]:px-2 sm:px-3 capitalize aria-pressed:bg-bubble aria-pressed:font-semibold"
               >
                 {name}
                 {name === "planner" && session.data && <DueCount />}
@@ -71,36 +72,38 @@ export function Workspace() {
 
         {session.data && <GoogleSignInResult />}
         {session.data && (
-          <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_22rem]">
-            <main className={`min-h-0 lg:block ${isChatOpen ? "" : "hidden"}`}>
-              <Chat timeZone={session.data.timezone} />
-            </main>
-            <aside
-              aria-label="Side panel"
-              className={`min-h-0 overflow-y-auto border-line px-4 py-6 md:px-8 lg:block lg:border-l lg:px-6 ${
-                isChatOpen ? "hidden" : ""
-              }`}
-            >
-              <nav aria-label="Side panel" className="-mt-2 mb-4 hidden gap-1 lg:flex">
-                {PANELS.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={panel === name}
-                    onClick={() => setPanel(name)}
-                    className="min-h-11 rounded-lg px-3 capitalize aria-pressed:bg-bubble aria-pressed:font-semibold"
-                  >
-                    {name}
-                  </button>
-                ))}
-              </nav>
-              {panel === "planner" ? (
-                <Planner timeZone={session.data.timezone} />
-              ) : (
-                <DevicesPanel />
-              )}
-            </aside>
-          </div>
+          <VoiceProvider timeZone={session.data.timezone}>
+            <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_22rem]">
+              <main className={`min-h-0 lg:block ${isChatOpen ? "" : "hidden"}`}>
+                <Chat timeZone={session.data.timezone} />
+              </main>
+              <aside
+                aria-label="Side panel"
+                className={`min-h-0 overflow-y-auto border-line px-4 py-6 md:px-8 lg:block lg:border-l lg:px-6 ${
+                  isChatOpen ? "hidden" : ""
+                }`}
+              >
+                <nav aria-label="Side panel" className="-mt-2 mb-4 hidden gap-1 lg:flex">
+                  {PANELS.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={panel === name}
+                      onClick={() => setPanel(name)}
+                      className="min-h-11 rounded-lg px-3 capitalize aria-pressed:bg-bubble aria-pressed:font-semibold"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </nav>
+                {panel === "planner" ? (
+                  <Planner timeZone={session.data.timezone} />
+                ) : (
+                  <DevicesPanel />
+                )}
+              </aside>
+            </div>
+          </VoiceProvider>
         )}
       </div>
     </DevicesProvider>

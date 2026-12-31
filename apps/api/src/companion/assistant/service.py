@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from companion.actions import service as actions
 from companion.assistant.models import Message
 from companion.assistant.proposer import Context, EventRef, Proposer
+from companion.assistant.transcriber import Transcriber
 from companion.core.config import Settings
 from companion.core.errors import PolicyViolation, RateLimited
 from companion.identity.models import User
@@ -83,11 +84,56 @@ async def handle_message(
     return message
 
 
+async def handle_recording(
+    db: AsyncSession,
+    user: User,
+    client_id: uuid.UUID,
+    wav: bytes,
+    now: datetime,
+    transcriber: Transcriber,
+    proposer: Proposer,
+    settings: Settings,
+) -> Message:
+    """Write down a recording, then treat the words as a typed message. Audio is not stored."""
+    if existing := await _find_by_client_id(db, user.id, client_id):
+        return existing
+    await _check_quota(db, user.id, now, settings)
+    await db.commit()
+
+    started = perf_counter()
+    text = await transcriber.transcribe(wav)
+    logger.info(
+        "recording_transcribed",
+        extra={
+            "fields": {
+                "heard_speech": bool(text),
+                "duration_ms": round((perf_counter() - started) * 1000),
+            }
+        },
+    )
+    if text:
+        return await handle_message(db, user, client_id, text, now, proposer, settings)
+
+    # Saved so that silent recordings count towards the limits. The history leaves it out.
+    message = Message(
+        user_id=user.id,
+        client_id=client_id,
+        text="",
+        reply="I didn't hear anything.",
+        engine=proposer.name,
+        action=None,
+        created_at=now,
+    )
+    db.add(message)
+    await db.commit()
+    return message
+
+
 async def list_messages(db: AsyncSession, user_id: uuid.UUID) -> list[Message]:
     """The latest messages, oldest first."""
     rows = await db.scalars(
         select(Message)
-        .where(Message.user_id == user_id)
+        .where(Message.user_id == user_id, Message.text != "")
         .order_by(Message.created_at.desc())
         .limit(HISTORY_LIMIT)
     )
