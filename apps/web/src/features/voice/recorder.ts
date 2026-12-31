@@ -13,21 +13,35 @@ export type RecordingInProgress = {
   cancel(): void;
 };
 
+export type RecordingOptions = {
+  /** Play this recording aloud and listen to it, instead of opening the microphone. */
+  clip?: string;
+  /** Called about 25 times a second with the loudness (RMS, 0 to 1). */
+  onLevel?: (level: number) => void;
+};
+
 /** Opens the microphone only for as long as the recording lasts. */
-export async function startRecording(): Promise<RecordingInProgress> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
+export async function startRecording({
+  clip,
+  onLevel,
+}: RecordingOptions = {}): Promise<RecordingInProgress> {
+  const stream = clip
+    ? null
+    : await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
   const context = new AudioContext();
   const release = () => {
-    stream.getTracks().forEach((track) => track.stop());
+    stream?.getTracks().forEach((track) => track.stop());
     if (context.state !== "closed") void context.close();
   };
 
   try {
     await context.audioWorklet.addModule("/recorder-worklet.js");
     const node = new AudioWorkletNode(context, "recorder");
-    context.createMediaStreamSource(stream).connect(node);
+    const player = clip ? await loadClip(context, clip) : null;
+    const source = player ?? context.createMediaStreamSource(stream!);
+    source.connect(node);
     beep(context, 880);
 
     const chunks: Float32Array[] = [];
@@ -41,7 +55,8 @@ export async function startRecording(): Promise<RecordingInProgress> {
       done = true;
       const speechEndedAt = performance.now() - endpointer.quietMs;
       node.port.onmessage = null;
-      stream.getTracks().forEach((track) => track.stop());
+      stream?.getTracks().forEach((track) => track.stop());
+      onLevel?.(0);
       beep(context, 587);
       const audio =
         heardNothing || chunks.length === 0
@@ -53,9 +68,17 @@ export async function startRecording(): Promise<RecordingInProgress> {
 
     node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
       chunks.push(data);
-      const reason = endpointer.add(loudness(data), (data.length / context.sampleRate) * 1000);
-      if (reason) void end(reason === "silence");
+      const level = loudness(data);
+      onLevel?.(level);
+      const reason = endpointer.add(level, (data.length / context.sampleRate) * 1000);
+      // A recording says itself when it is over.
+      if (reason && !player) void end(reason === "silence");
     };
+    if (player) {
+      player.connect(context.destination);
+      player.onended = () => void end(false);
+      player.start(context.currentTime + 0.3); // after the beep
+    }
 
     return {
       result,
@@ -63,6 +86,7 @@ export async function startRecording(): Promise<RecordingInProgress> {
       cancel: () => {
         done = true;
         node.port.onmessage = null;
+        onLevel?.(0);
         release();
       },
     };
@@ -70,6 +94,13 @@ export async function startRecording(): Promise<RecordingInProgress> {
     release();
     throw error;
   }
+}
+
+async function loadClip(context: AudioContext, url: string): Promise<AudioBufferSourceNode> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("The recording couldn't be loaded.");
+  const buffer = await context.decodeAudioData(await response.arrayBuffer());
+  return new AudioBufferSourceNode(context, { buffer });
 }
 
 function loudness(samples: Float32Array): number {

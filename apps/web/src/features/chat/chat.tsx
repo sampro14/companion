@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 
 import { Notice } from "@/components/notice";
@@ -60,6 +61,9 @@ export function Chat({ timeZone }: { timeZone: string }) {
                   </li>
                 ))}
               </ul>
+              <Link href="/demo" className="mt-6 inline-flex min-h-11 items-center underline">
+                Watch it work with earbuds and glasses
+              </Link>
             </div>
           )}
 

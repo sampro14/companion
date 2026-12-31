@@ -26,6 +26,12 @@ export type VoiceState = Readonly<{
   replyDelayMs: number | null;
   /** Which proposal is being settled, when there are several. */
   progress: { current: number; total: number } | null;
+  /** What is being said aloud, or was said last. */
+  caption: string | null;
+  /** The request being answered, or answered last. */
+  message: Message | null;
+  /** The proposal a touch would settle now. */
+  action: Action | null;
 }>;
 
 /** Everything the session needs from outside, so that it can be tested without a browser. */
@@ -51,6 +57,9 @@ export class VoiceSession {
     notice: null,
     replyDelayMs: null,
     progress: null,
+    caption: null,
+    message: null,
+    action: null,
   };
   #listeners = new Set<() => void>();
   #deviceId: string | null = null;
@@ -133,7 +142,13 @@ export class VoiceSession {
     this.#end();
     const turn = this.#turn;
     this.#deviceId = deviceId;
-    this.#set({ phase: "starting", notice: null, replyDelayMs: null });
+    this.#set({
+      phase: "starting",
+      notice: null,
+      replyDelayMs: null,
+      caption: null,
+      message: null,
+    });
 
     let recording: RecordingInProgress;
     try {
@@ -160,7 +175,7 @@ export class VoiceSession {
       return;
     }
     if (turn !== this.#turn) return;
-    this.#set({ replyDelayMs: Math.round(performance.now() - speechEndedAt) });
+    this.#set({ message, replyDelayMs: Math.round(performance.now() - speechEndedAt) });
     const proposals = message.actions.filter((action) => action.status === "pending");
     if (proposals.length === 0) return this.#say(message.reply);
     this.#proposals = proposals;
@@ -179,18 +194,18 @@ export class VoiceSession {
     this.#speech?.stop();
     const total = this.#proposals.length;
     const progress = total > 1 ? { current: this.#index + 1, total } : null;
-    this.#set({ phase: "reading", progress });
+    this.#set({ phase: "reading", progress, action });
 
     const count = progress ? `${progress.current} of ${total}.` : "";
     const text = [before, count, this.ports.readOut(action)].filter(Boolean).join(" ");
-    this.#speech = this.ports.speak(text);
-    const heardAll = await this.#speech.finished;
+    this.#speak(text);
+    const heardAll = await this.#speech?.finished;
     if (turn !== this.#turn) return;
     if (!heardAll) {
       return this.#end("I couldn't read the proposal aloud. You can approve it in the chat.");
     }
     this.#set({ phase: "awaiting_approval" });
-    this.#speech = this.ports.speak("Tap to approve, or hold to dismiss.");
+    this.#speak("Tap to approve, or hold to dismiss.");
     this.#approvalTimer = setTimeout(
       () => this.#end(capitalize(this.#unsettled())),
       APPROVAL_WINDOW_MS,
@@ -223,11 +238,16 @@ export class VoiceSession {
   async #say(text: string) {
     const turn = ++this.#turn;
     this.#proposals = [];
-    this.#set({ phase: "speaking", progress: null });
-    this.#speech = this.ports.speak(text);
-    const heardAll = await this.#speech.finished;
+    this.#set({ phase: "speaking", progress: null, action: null });
+    this.#speak(text);
+    const heardAll = await this.#speech?.finished;
     // The words are worth showing if they could not be heard.
     if (turn === this.#turn) this.#end(heardAll ? null : text);
+  }
+
+  #speak(text: string) {
+    this.#set({ caption: text });
+    this.#speech = this.ports.speak(text);
   }
 
   #end(notice: string | null = null) {
@@ -240,7 +260,7 @@ export class VoiceSession {
     this.#proposals = [];
     this.#lostWhileSaving = false;
     this.#deviceId = null;
-    this.#set({ phase: "idle", notice, progress: null });
+    this.#set({ phase: "idle", notice, progress: null, action: null });
   }
 
   #set(change: Partial<VoiceState>) {
@@ -258,6 +278,7 @@ function errorText(error: unknown): string {
 }
 
 function microphoneProblem(error: unknown): string {
+  if (error instanceof Error && !(error instanceof DOMException)) return error.message;
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError") {
     return "The microphone is blocked. Allow it in your browser's site settings.";

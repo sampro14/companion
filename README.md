@@ -2,6 +2,10 @@
 
 An assistant that captures what you promised, in English or Hinglish, and **never acts without asking**.
 
+![The demo: someone wearing earbuds and glasses, with what was heard, checked and captured](docs/images/demo.png)
+
+**See it work:** run `make up`, open http://localhost:3000/demo and choose **Play demo**. It needs no microphone and no API key.
+
 ![A task that was approved, above a calendar change still waiting for approval](docs/images/approval.png)
 
 Write "Ravi ko Friday tak proposal bhejna hai" and you get a card showing the exact task and due date. Approve it and it runs once. Change your mind and you can undo it.
@@ -64,7 +68,7 @@ apps/
     migrations/
     tests/                unit/ and integration/ (real Postgres)
   web/                    Next.js, TypeScript, Tailwind
-    src/features/         chat, voice, actions, planner, devices, session, google, notifications
+    src/features/         demo, chat, voice, actions, planner, devices, session, google, notifications
     src/lib/api/          Client with types generated from the API schema
     e2e/                  Playwright, desktop and mobile
 docs/decisions/           Why the main choices were made
@@ -99,6 +103,14 @@ Copy `.env.example` to `.env` to turn these on.
 | Voice, and open-ended language instead of the built-in phrase parser | A Gemini API key. Run `make eval` to score it. |
 | Reminder notifications when the app is closed | `make push-keys` |
 | Your real calendar | Google credentials: see [Connecting Google Calendar](docs/google-calendar.md) |
+
+## The demo
+
+`/demo` shows what someone wearing the devices would hear and see, and each step from speech to a saved action.
+
+**Play demo** plays recorded Hinglish requests and taps the earbuds. Only the speech and the taps are recorded: transcription, planning, approval and saving are the real system. Without a Gemini key, the known words of each recording go to the built-in parser instead. You can also skip the recording and talk to the devices yourself.
+
+The recordings are [synthetic speech](apps/web/public/demo/README.md) from an openly licensed Hindi voice.
 
 ## Simulated earbuds and glasses
 
@@ -162,6 +174,7 @@ Choose a set with `make eval ARGS="--set agent"` (`common`, `harder` or `agent`)
 - [x] Simulated earbuds and glasses
 - [x] Voice, with approval by tapping an earbud
 - [x] An agent that plans several steps
+- [x] A demo that shows the devices, the capture and the spoken reply
 - [ ] Vision through the glasses camera
 - [ ] Memory: facts with a source and date that you can edit and delete
-- [ ] Larger evaluations, public demo and video
+- [ ] Larger evaluations, public hosting and video

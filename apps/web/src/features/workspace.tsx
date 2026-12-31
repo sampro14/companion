@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { Notice } from "@/components/notice";
@@ -51,6 +52,12 @@ export function Workspace() {
               </button>
             ))}
           </nav>
+          <Link
+            href="/demo"
+            className="ml-auto flex min-h-11 items-center px-2 underline-offset-4 hover:underline max-sm:hidden"
+          >
+            Watch the demo
+          </Link>
           <button
             type="button"
             className="min-h-11 text-muted underline-offset-4 hover:underline"

@@ -4,7 +4,7 @@ It covers common phrasings only. GeminiProposer is the one meant for open-ended 
 """
 
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from companion.actions.payloads import (
     AddTask,
@@ -15,7 +15,7 @@ from companion.actions.payloads import (
     SetReminder,
 )
 from companion.assistant.dates import When, find_when
-from companion.assistant.planning import Plan
+from companion.assistant.planning import Plan, format_day, format_time
 from companion.assistant.proposer import PROPOSAL_REPLY, Context, EventRef, Understanding
 
 HELP = (
@@ -40,6 +40,11 @@ _DRAFT = re.compile(
 _EVENT = re.compile(r"\b(meeting|meet|call|appointment|interview|milna|schedule|book)\b", re.I)
 # Clearly asks for a calendar entry, so a day alone is enough to look for a free time.
 _BOOKING = re.compile(r"\b(?:schedule|book|set\s+up|rakho|rakh\s+do)\b", re.I)
+_ASK_DAY = re.compile(
+    r"\bwhat(?:'|’)?s\s+(?:on|in)\b|\bwhat\s+(?:is\s+on|do\s+i\s+have)\b"
+    r"|\bkya\s+(?:kya\s+)?(?:hai|h)\b",
+    re.I,
+)
 _AND = re.compile(r"[,;]?\s+(?:aur|and(?:\s+(?:then|also))?)\s+|\s*;\s*", re.I)
 _EVENT_VERB = re.compile(
     r"^(?:please\s+)?(?:schedule|book|set\s+up|create|add)\s+(?:an?\s+)?|\s+(?:rakho|rakh\s+do|hai)$",
@@ -73,7 +78,7 @@ class RuleProposer:
             if len(parts) > 1 and len(proposals) == len(parts):
                 return _offer(plan, proposals)
         if isinstance(whole, str):
-            return Understanding(reply=whole)
+            return Understanding(reply=whole, steps=tuple(plan.steps))
         return _offer(plan, [whole])
 
 
@@ -85,6 +90,8 @@ def _parse(text: str, context: Context, plan: Plan) -> Proposal | str:
             recipient=match["to"] or match["to_hi"], body=match["body"] or match["body_hi"]
         )
     when = find_when(text, context.local_now)
+    if when.day and _ASK_DAY.search(text):
+        return _events_on(when.day, plan)
     if _MOVE.search(text):
         return _move(when, context)
     if _REMIND.search(text):
@@ -113,6 +120,14 @@ def _parse(text: str, context: Context, plan: Plan) -> Proposal | str:
             due_on=when.day,
         )
     return HELP
+
+
+def _events_on(day: date, plan: Plan) -> str:
+    events, _ = plan.check_day(day, timedelta(minutes=30))
+    if not events:
+        return f"Nothing on {format_day(day)}."
+    listed = ", ".join(f"{event.title} at {format_time(event.starts_at)}" for event in events)
+    return f"On {format_day(day)}: {listed}."
 
 
 def _offer(plan: Plan, proposals: list[Proposal]) -> Understanding:

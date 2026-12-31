@@ -48,3 +48,19 @@ async def test_a_clash_moves_to_the_nearest_free_time_and_says_so() -> None:
     assert [s.text for s in result.steps if s.important] == [
         "3:00 pm on Thursday 31 December clashes with “Design review”."
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "reply"),
+    [
+        (
+            "Kal mere calendar mein kya kya hai?",
+            "On Thursday 31 December: Design review at 3:00 pm.",
+        ),
+        ("What's on Monday?", "Nothing on Monday 4 January."),
+    ],
+)
+async def test_says_what_is_on_a_day(text: str, reply: str) -> None:
+    result = await RuleProposer().understand(text, CONTEXT)
+    assert (result.reply, result.proposals) == (reply, ())
+    assert result.steps[0].text.startswith("Checked ")
