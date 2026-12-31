@@ -81,7 +81,12 @@ async def test_plain_text_is_only_a_reply() -> None:
 async def test_network_failure_is_reported_as_unavailable() -> None:
     # A real client and a closed port, so this fails if the SDK changes its HTTP library.
     client = genai.Client(
-        api_key="unused", http_options=types.HttpOptions(base_url="http://127.0.0.1:9")
+        api_key="unused",
+        http_options=types.HttpOptions(
+            base_url="http://127.0.0.1:9",
+            # By default the SDK retries for about ten seconds, which can hit the timeout below.
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
     )
     with pytest.raises(ModelUnavailable) as raised:
         await GeminiProposer(client, "test-model", 10).understand("…", CONTEXT)
