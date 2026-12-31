@@ -153,3 +153,9 @@ async def test_the_database_refuses_to_bypass_the_gate(
     async with app.state.session_factory() as db:
         with pytest.raises(DBAPIError):
             await db.execute(text(statement), {"id": UUID(action_id)})
+
+
+async def test_a_move_to_the_same_time_asks_when(client: AsyncClient) -> None:
+    message = await say(client, "Move the call with Ravi to Friday at 11 am")
+    assert message["action"] is None
+    assert "already at that time" in message["reply"]

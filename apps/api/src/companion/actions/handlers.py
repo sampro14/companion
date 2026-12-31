@@ -44,6 +44,10 @@ async def prepare(
         event = await _find_event(db, user_id, proposal.event_id)
         if event is None:
             raise PolicyViolation("I couldn't find that event on your calendar.")
+        if proposal.new_starts_at == event.starts_at:
+            raise PolicyViolation(
+                f"“{event.title}” is already at that time. When should it move to?"
+            )
         payload: Payload = MoveEvent(
             event_id=event.id,
             new_starts_at=proposal.new_starts_at,

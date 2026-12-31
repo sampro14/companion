@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # "rules" needs no key and is deterministic; "gemini" calls the hosted model.
     proposer: Literal["rules", "gemini"] = "rules"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     model_timeout_seconds: float = Field(default=20, gt=0)
 
     session_ttl_days: int = Field(default=7, gt=0)

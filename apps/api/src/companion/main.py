@@ -9,6 +9,7 @@ import httpx2
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from google import genai
+from google.genai import types
 from sqlalchemy import text
 
 from companion.actions.router import router as actions_router
@@ -34,7 +35,15 @@ _REQUEST_ID = re.compile(r"[\w-]{1,64}")
 
 def build_proposer(settings: Settings) -> Proposer:
     if settings.proposer == "gemini" and settings.gemini_api_key:
-        client = genai.Client(api_key=settings.gemini_api_key.get_secret_value())
+        client = genai.Client(
+            api_key=settings.gemini_api_key.get_secret_value(),
+            # One quick second try when the model is overloaded. Quota errors are not retried.
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(
+                    attempts=2, initial_delay=1, http_status_codes=[500, 502, 503]
+                )
+            ),
+        )
         return GeminiProposer(client, settings.gemini_model, settings.model_timeout_seconds)
     return RuleProposer()
 

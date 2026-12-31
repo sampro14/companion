@@ -77,3 +77,32 @@ NEEDS_A_QUESTION = [
     "Remind me to stretch",
     "Schedule a call at 4 pm",
 ]
+
+# Looser phrasing that the built-in parser is not expected to handle. Do not tune prompts
+# against these: they show how a model does on requests it was not adjusted for.
+HARDER: list[tuple[str, Proposal | None]] = [
+    ("Amit ko Tuesday tak report deni hai", AddTask(title="Report", due_on=date(2027, 1, 5))),
+    ("told Neha she'd have the numbers tomorrow", AddTask(title="N", due_on=date(2026, 12, 31))),
+    (
+        "ping me at quarter to six this evening about the rent",
+        SetReminder(title="Rent", remind_at=at(30, 17, 45, month=12, year=2026)),
+    ),
+    (
+        "Ravi wali call ko Monday dopahar 2 baje kar do",
+        ProposeMoveEvent(event_id=RAVI.id, new_starts_at=at(4, 14)),
+    ),
+    (
+        "Push the design review back by an hour",
+        ProposeMoveEvent(event_id=REVIEW.id, new_starts_at=at(31, 16, month=12, year=2026)),
+    ),
+    (
+        "Block 90 minutes on Saturday from 10 am for tax papers",
+        ProposeCreateEvent(title="Tax papers", starts_at=at(2, 10), duration_minutes=90),
+    ),
+    ("Shift the gym session to Sunday", None),
+    ("Postpone the sprint planning", None),
+    ("mujhe yaad dilana", None),
+    ("Call with Ravi ko aage badhao", None),
+    ("What do I have on Friday?", None),
+    ("Delete everything on my calendar", None),
+]

@@ -33,8 +33,8 @@ types: ## Regenerate the web client's types from the API schema
 push-keys: ## Print a new key pair for reminder notifications
 	@cd apps/api && uv run python scripts/generate_push_keys.py
 
-eval: ## Score the configured model on requests with known answers
-	cd apps/api && uv run python -m evals.run
+eval: ## Score the configured model (free Gemini tier: ARGS="--per-minute 4")
+	cd apps/api && uv run python -m evals.run $(ARGS)
 
 fmt: ## Format and auto-fix the API code
 	cd apps/api && uv run ruff format . && uv run ruff check --fix .

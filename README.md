@@ -86,6 +86,17 @@ Copy `.env.example` to `.env` to turn these on.
 | Reminder notifications when the app is closed | `make push-keys` |
 | Your real calendar | Google credentials: see [Connecting Google Calendar](docs/google-calendar.md) |
 
+## How well it understands requests
+
+`make eval` compares the action, dates, times and event with known answers. Titles are not scored.
+
+| Request set | `gemini-3.5-flash-lite` | Built-in parser |
+| --- | --- | --- |
+| 16 common requests, used while tuning the instructions | 16 correct | 16 correct |
+| 12 looser requests, never used for tuning | 12 correct | Not designed for these |
+
+These are single runs on small sets from December 2026, so read them as a smoke test, not a benchmark. Before tuning, the model scored 13 of 16: it guessed when it should have asked, and once picked the wrong event to move.
+
 ## Privacy and abuse limits
 
 - Each visitor gets an anonymous session that expires after a week. "Delete my data" removes it at once.
@@ -95,13 +106,14 @@ Copy `.env.example` to `.env` to turn these on.
 
 ## Current limits
 
-- The Gemini and Google Calendar integrations are tested against simulated services, not yet against the live ones.
+- Google Calendar sync is tested against a simulated Google, not yet the live service.
+- The free Gemini tier allows only a few requests a minute, and Google may use its data to improve products. Use a paid key for a public demo.
 - The built-in parser handles common phrases only.
 - An approved change that Google later refuses is shown in the planner, but its card still says it was done.
 
 ## Next
 
 1. Memory: facts with a source and date that you can edit and delete
-2. Published evaluation results for Hinglish understanding, recall and planted instructions
+2. Larger evaluation sets, including recall and planted instructions
 3. Voice and camera
 4. Public demo
