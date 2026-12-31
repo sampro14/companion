@@ -50,7 +50,7 @@ apps/
     migrations/
     tests/                unit/ and integration/ (real Postgres)
   web/                    Next.js, TypeScript, Tailwind
-    src/features/         chat, actions, planner, session, google, notifications
+    src/features/         chat, actions, planner, devices, session, google, notifications
     src/lib/api/          Client with types generated from the API schema
     e2e/                  Playwright, desktop and mobile
 docs/decisions/           Why the main choices were made
@@ -86,6 +86,18 @@ Copy `.env.example` to `.env` to turn these on.
 | Reminder notifications when the app is closed | `make push-keys` |
 | Your real calendar | Google credentials: see [Connecting Google Calendar](docs/google-calendar.md) |
 
+## Simulated earbuds and glasses
+
+The assistant is being built for earbuds and smart glasses. There is no hardware here: the **Devices** panel simulates both, and says so.
+
+![The devices panel, with earbuds connected and glasses taken off](docs/images/devices.png)
+
+- Presses become taps, double taps and holds, with the timing done in code as firmware would do it.
+- Devices can fail on demand: come off, lose their connection or run out of battery. Touches then do nothing, and an unfinished gesture is dropped.
+- The app sees only the [`Device`](apps/web/src/features/devices/device.ts) interface, so real hardware would be one more implementation.
+
+Gestures are received and logged, but they do not control the assistant yet. That comes with voice.
+
 ## How well it understands requests
 
 `make eval` compares the action, dates, times and event with known answers, and checks that replies about the calendar name the right event. Titles are not scored.
@@ -113,9 +125,12 @@ These are single runs on small sets from December 2026, and results vary by a re
 - The built-in parser handles common phrases only.
 - An approved change that Google later refuses is shown in the planner, but its card still says it was done.
 
-## Next
+## Roadmap
 
-1. Memory: facts with a source and date that you can edit and delete
-2. Larger evaluation sets, including recall and planted instructions
-3. Voice and camera
-4. Public demo
+- [x] Approval gate, calendar, reminders and language understanding
+- [x] Simulated earbuds and glasses
+- [ ] Voice, with approval by tapping an earbud
+- [ ] An agent that plans several steps
+- [ ] Vision through the glasses camera
+- [ ] Memory: facts with a source and date that you can edit and delete
+- [ ] Larger evaluations, public demo and video
