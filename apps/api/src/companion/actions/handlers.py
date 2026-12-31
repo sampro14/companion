@@ -22,6 +22,7 @@ from companion.actions.payloads import (
     ProposeMoveEvent,
     SetReminder,
 )
+from companion.actions.policy import check_move, check_time
 from companion.core.errors import Conflict, PolicyViolation
 from companion.google.service import is_connected
 from companion.planner.models import (
@@ -33,8 +34,6 @@ from companion.planner.models import (
     Task,
 )
 
-MAX_AHEAD = timedelta(days=366)
-
 
 async def prepare(
     db: AsyncSession, user_id: uuid.UUID, proposal: Proposal, now: datetime
@@ -44,21 +43,29 @@ async def prepare(
         event = await _find_event(db, user_id, proposal.event_id)
         if event is None:
             raise PolicyViolation("I couldn't find that event on your calendar.")
-        if proposal.new_starts_at == event.starts_at:
-            raise PolicyViolation(
-                f"“{event.title}” is already at that time. When should it move to?"
-            )
+        check_move(event.title, event.starts_at, proposal.new_starts_at)
+        length = event.ends_at - event.starts_at
         payload: Payload = MoveEvent(
             event_id=event.id,
             new_starts_at=proposal.new_starts_at,
+            allow_clash=proposal.allow_clash,
             event_title=event.title,
             current_starts_at=event.starts_at,
             calendar="google" if event.google_event_id else "companion",
+            clashes_with=await _clashes(
+                db, user_id, proposal.new_starts_at, length, ignore=event.id
+            ),
         )
     elif isinstance(proposal, ProposeCreateEvent):
         payload = CreateEvent(
             **proposal.model_dump(),
             calendar="google" if await is_connected(db, user_id) else "companion",
+            clashes_with=await _clashes(
+                db,
+                user_id,
+                proposal.starts_at,
+                timedelta(minutes=proposal.duration_minutes),
+            ),
         )
     else:
         payload = proposal
@@ -151,10 +158,7 @@ def _check_time(payload: Payload, now: datetime) -> None:
             pass
         case _:
             return
-    if when <= now:
-        raise PolicyViolation("That time has already passed.")
-    if when > now + MAX_AHEAD:
-        raise PolicyViolation("That is more than a year away.")
+    check_time(when, now)
 
 
 async def _create(
@@ -173,6 +177,30 @@ async def _delete[T: OwnedRecord](
     )
     if deleted is None:
         raise Conflict("There is nothing left to undo.")
+
+
+async def _clashes(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    starts_at: datetime,
+    length: timedelta,
+    ignore: uuid.UUID | None = None,
+) -> tuple[str, ...]:
+    """Titles of overlapping events, to show on the card."""
+    query = (
+        select(CalendarEvent.title)
+        .where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.deleted_at.is_(None),
+            CalendarEvent.starts_at < starts_at + length,
+            CalendarEvent.ends_at > starts_at,
+        )
+        .order_by(CalendarEvent.starts_at)
+        .limit(3)
+    )
+    if ignore is not None:
+        query = query.where(CalendarEvent.id != ignore)
+    return tuple(await db.scalars(query))
 
 
 async def _delete_event(

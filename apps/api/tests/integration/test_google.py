@@ -94,7 +94,7 @@ async def test_nothing_reaches_google_without_approval(
     connected: AsyncClient, google: FakeGoogle, sync: Sync
 ) -> None:
     message = await say(connected, "Move the dentist to Monday at 4")
-    assert message["action"]["payload"]["calendar"] == "google"
+    assert message["actions"][0]["payload"]["calendar"] == "google"
     rejected = await propose(connected, "Schedule a meeting with Neha on Monday at 4")
     await connected.post(f"/v1/actions/{rejected}/reject")
     await sync()

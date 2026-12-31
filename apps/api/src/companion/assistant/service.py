@@ -1,5 +1,7 @@
+import json
 import logging
 import uuid
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from time import perf_counter
 from zoneinfo import ZoneInfo
@@ -10,17 +12,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from companion.actions import service as actions
 from companion.assistant.models import Message
-from companion.assistant.proposer import Context, EventRef, Proposer
+from companion.assistant.proposer import Context, EventRef, Proposer, TaskRef, Turn
 from companion.assistant.transcriber import Transcriber
 from companion.core.config import Settings
 from companion.core.errors import PolicyViolation, RateLimited
 from companion.identity.models import User
-from companion.planner.models import CalendarEvent
+from companion.planner.models import CalendarEvent, Task
 
 logger = logging.getLogger(__name__)
 
 HISTORY_LIMIT = 50
-CONTEXT_EVENTS = 25
+CONTEXT_EVENTS = 200
+CONTEXT_TASKS = 50
+# Enough to answer a follow-up question; older turns only mislead.
+HISTORY_TURNS = 4
+HISTORY_WINDOW = timedelta(minutes=30)
 
 
 async def handle_message(
@@ -36,9 +42,7 @@ async def handle_message(
     if existing := await _find_by_client_id(db, user.id, client_id):
         return existing
     await _check_quota(db, user.id, now, settings)
-    context = Context(
-        now=now, zone=ZoneInfo(user.timezone), events=await _upcoming_events(db, user.id, now)
-    )
+    context = await _load_context(db, user, now)
     # Return the connection to the pool: a model call can take seconds.
     await db.commit()
 
@@ -49,18 +53,20 @@ async def handle_message(
         extra={
             "fields": {
                 "engine": proposer.name,
-                "proposed": understanding.proposal.kind if understanding.proposal else None,
+                "proposed": [proposal.kind for proposal in understanding.proposals],
                 "duration_ms": round((perf_counter() - started) * 1000),
             }
         },
     )
 
-    reply, action = understanding.reply, None
-    if understanding.proposal is not None:
+    reply = understanding.reply
+    proposed = []
+    for position, proposal in enumerate(understanding.proposals):
         try:
-            action = await actions.propose(db, user.id, understanding.proposal, now, settings)
+            proposed.append(await actions.propose(db, user.id, proposal, now, settings, position))
         except PolicyViolation as violation:
-            reply = violation.detail
+            # The calendar changed since the snapshot, or too many proposals are waiting.
+            reply = f"{reply} {violation.detail}" if proposed else violation.detail
 
     message = Message(
         user_id=user.id,
@@ -68,7 +74,8 @@ async def handle_message(
         text=text,
         reply=reply,
         engine=proposer.name,
-        action=action,
+        steps=[asdict(step) for step in understanding.steps],
+        actions=proposed,
         created_at=now,
     )
     db.add(message)
@@ -121,7 +128,8 @@ async def handle_recording(
         text="",
         reply="I didn't hear anything.",
         engine=proposer.name,
-        action=None,
+        steps=[],
+        actions=[],
         created_at=now,
     )
     db.add(message)
@@ -168,17 +176,50 @@ async def _check_quota(
         raise RateLimited("The demo has reached its daily limit. Please come back tomorrow.")
 
 
-async def _upcoming_events(
-    db: AsyncSession, user_id: uuid.UUID, now: datetime
-) -> tuple[EventRef, ...]:
-    rows = await db.scalars(
+async def _load_context(db: AsyncSession, user: User, now: datetime) -> Context:
+    """Everything the proposer may know, read once."""
+    events = await db.scalars(
         select(CalendarEvent)
         .where(
-            CalendarEvent.user_id == user_id,
-            CalendarEvent.starts_at > now,
+            CalendarEvent.user_id == user.id,
+            CalendarEvent.ends_at > now,
             CalendarEvent.deleted_at.is_(None),
         )
         .order_by(CalendarEvent.starts_at)
         .limit(CONTEXT_EVENTS)
     )
-    return tuple(EventRef(id=e.id, title=e.title, starts_at=e.starts_at) for e in rows)
+    tasks = await db.scalars(
+        select(Task)
+        .where(Task.user_id == user.id)
+        .order_by(Task.due_on.asc().nulls_last(), Task.created_at)
+        .limit(CONTEXT_TASKS)
+    )
+    recent = await db.scalars(
+        select(Message)
+        .where(
+            Message.user_id == user.id,
+            Message.text != "",
+            Message.created_at > now - HISTORY_WINDOW,
+        )
+        .order_by(Message.created_at.desc())
+        .limit(HISTORY_TURNS)
+    )
+    return Context(
+        now=now,
+        zone=ZoneInfo(user.timezone),
+        events=tuple(
+            EventRef(id=e.id, title=e.title, starts_at=e.starts_at, ends_at=e.ends_at)
+            for e in events
+        ),
+        tasks=tuple(TaskRef(title=t.title, person=t.person, due_on=t.due_on) for t in tasks),
+        history=tuple(Turn(text=m.text, reply=_as_history(m)) for m in list(recent)[::-1]),
+    )
+
+
+def _as_history(message: Message) -> str:
+    """The reply, plus what became of each proposal."""
+    outcomes = (
+        f"[{action.kind}, now {action.status}: {json.dumps(action.payload)}]"
+        for action in message.actions
+    )
+    return " ".join((message.reply, *outcomes))

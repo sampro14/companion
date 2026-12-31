@@ -8,7 +8,7 @@ from pydantic import BaseModel, StringConstraints
 from companion.actions.schemas import ActionOut
 from companion.assistant import service
 from companion.assistant.models import Message
-from companion.assistant.proposer import Proposer
+from companion.assistant.proposer import PROPOSAL_REPLY, Proposer
 from companion.assistant.transcriber import MAX_BYTES, Transcriber, check_recording
 from companion.core.clock import Now
 from companion.core.config import Settings, get_settings
@@ -24,13 +24,21 @@ class MessageIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
+class StepOut(BaseModel):
+    text: str
+    important: bool
+
+
 class MessageOut(BaseModel):
     id: uuid.UUID
     text: str
     reply: str
+    follow_up: str
+    """What the reply says beyond introducing the proposals, for devices that only speak."""
     engine: str
     created_at: datetime
-    action: ActionOut | None
+    steps: list[StepOut]
+    actions: list[ActionOut]
 
     @classmethod
     def from_model(cls, message: Message, now: datetime) -> Self:
@@ -38,9 +46,11 @@ class MessageOut(BaseModel):
             id=message.id,
             text=message.text,
             reply=message.reply,
+            follow_up=message.reply.removeprefix(PROPOSAL_REPLY).strip() if message.actions else "",
             engine=message.engine,
             created_at=message.created_at,
-            action=ActionOut.from_model(message.action, now) if message.action else None,
+            steps=[StepOut.model_validate(step) for step in message.steps],
+            actions=[ActionOut.from_model(action, now) for action in message.actions],
         )
 
 

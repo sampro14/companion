@@ -4,7 +4,7 @@ It covers common phrasings only. GeminiProposer is the one meant for open-ended 
 """
 
 import re
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 from companion.actions.payloads import (
     AddTask,
@@ -15,6 +15,7 @@ from companion.actions.payloads import (
     SetReminder,
 )
 from companion.assistant.dates import When, find_when
+from companion.assistant.planning import Plan
 from companion.assistant.proposer import PROPOSAL_REPLY, Context, EventRef, Understanding
 
 HELP = (
@@ -37,6 +38,9 @@ _DRAFT = re.compile(
     re.I | re.S,
 )
 _EVENT = re.compile(r"\b(meeting|meet|call|appointment|interview|milna|schedule|book)\b", re.I)
+# Clearly asks for a calendar entry, so a day alone is enough to look for a free time.
+_BOOKING = re.compile(r"\b(?:schedule|book|set\s+up|rakho|rakh\s+do)\b", re.I)
+_AND = re.compile(r"[,;]?\s+(?:aur|and(?:\s+(?:then|also))?)\s+|\s*;\s*", re.I)
 _EVENT_VERB = re.compile(
     r"^(?:please\s+)?(?:schedule|book|set\s+up|create|add)\s+(?:an?\s+)?|\s+(?:rakho|rakh\s+do|hai)$",
     re.I,
@@ -60,45 +64,73 @@ class RuleProposer:
 
     async def understand(self, text: str, context: Context) -> Understanding:
         text = " ".join(text.split())
-        # Drafts first: their body can contain any of the other keywords.
-        if match := _DRAFT.search(text):
-            return _offer(
-                DraftMessage(
-                    recipient=match["to"] or match["to_hi"],
-                    body=match["body"] or match["body_hi"],
-                )
-            )
-        when = find_when(text, context.local_now)
-        if _MOVE.search(text):
-            return _move(when, context)
-        if _REMIND.search(text):
-            return _remind(when, context)
-        if _EVENT.search(text) and when.at:
-            if when.day is None:
-                return Understanding(reply="Which day should I put that on?")
-            return _offer(
-                ProposeCreateEvent(
-                    title=_title(_EVENT_VERB.sub("", when.rest)) or "Meeting",
-                    starts_at=datetime.combine(when.day, when.at, context.zone),
-                )
-            )
-        if _TASK.search(text):
-            title = _title(_TASK_LEAD.sub("", when.rest))
-            if not title:
-                return Understanding(reply="What should the task say?")
-            person = _PERSON.search(when.rest)
-            return _offer(
-                AddTask(
-                    title=title,
-                    person=(person[1] or person[2]) if person else None,
-                    due_on=when.day,
-                )
-            )
-        return Understanding(reply=HELP)
+        plan = Plan(context)
+        whole = _parse(text, context, plan)
+        if not _DRAFT.search(text):
+            parts = [_parse(part, context, plan) for part in _AND.split(text)]
+            # Split only if every part stands alone: "a call with Ravi and Neha" is one event.
+            proposals = [part for part in parts if not isinstance(part, str)]
+            if len(parts) > 1 and len(proposals) == len(parts):
+                return _offer(plan, proposals)
+        if isinstance(whole, str):
+            return Understanding(reply=whole)
+        return _offer(plan, [whole])
 
 
-def _offer(proposal: Proposal) -> Understanding:
-    return Understanding(reply=PROPOSAL_REPLY, proposal=proposal)
+def _parse(text: str, context: Context, plan: Plan) -> Proposal | str:
+    """One proposal, or a question to ask."""
+    # Drafts first: their body can contain any of the other keywords.
+    if match := _DRAFT.search(text):
+        return DraftMessage(
+            recipient=match["to"] or match["to_hi"], body=match["body"] or match["body_hi"]
+        )
+    when = find_when(text, context.local_now)
+    if _MOVE.search(text):
+        return _move(when, context)
+    if _REMIND.search(text):
+        return _remind(when, context)
+    if _EVENT.search(text) and (when.at or _BOOKING.search(text)):
+        if when.day is None:
+            return "Which day should I put that on?"
+        if when.at:
+            starts_at = datetime.combine(when.day, when.at, context.zone)
+        else:
+            free = plan.free_times(when.day, timedelta(minutes=30))
+            if not free:
+                return "That day has no free time left. Which other day would work?"
+            starts_at = free[0]
+        return ProposeCreateEvent(
+            title=_title(_EVENT_VERB.sub("", when.rest)) or "Meeting", starts_at=starts_at
+        )
+    if _TASK.search(text):
+        title = _title(_TASK_LEAD.sub("", when.rest))
+        if not title:
+            return "What should the task say?"
+        person = _PERSON.search(when.rest)
+        return AddTask(
+            title=title,
+            person=(person[1] or person[2]) if person else None,
+            due_on=when.day,
+        )
+    return HELP
+
+
+def _offer(plan: Plan, proposals: list[Proposal]) -> Understanding:
+    """Check each proposal, moving one that clashes to the nearest free time that day."""
+    problems = []
+    for proposal in proposals:
+        refusal = plan.add(proposal)
+        if refusal and refusal.free_times:
+            refusal = plan.add(_at(proposal, refusal.free_times[0]))
+        if refusal:
+            problems.append(refusal.reason)
+    reply = " ".join(([PROPOSAL_REPLY] if plan.proposals else []) + problems)
+    return Understanding(reply=reply, proposals=tuple(plan.proposals), steps=tuple(plan.steps))
+
+
+def _at(proposal: Proposal, when: datetime) -> Proposal:
+    field = "new_starts_at" if isinstance(proposal, ProposeMoveEvent) else "starts_at"
+    return proposal.model_copy(update={field: when})
 
 
 def _title(text: str) -> str:
@@ -106,26 +138,26 @@ def _title(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _remind(when: When, context: Context) -> Understanding:
+def _remind(when: When, context: Context) -> Proposal | str:
     title = _title(_REMIND.sub(" ", when.rest).strip())
     if not title:
-        return Understanding(reply="What should I remind you about?")
+        return "What should I remind you about?"
     if when.day is None and when.at is None:
-        return Understanding(reply="When should I remind you?")
+        return "When should I remind you?"
     day = when.day or context.local_now.date()
     at = when.at or DEFAULT_REMINDER_TIME
-    return _offer(SetReminder(title=title, remind_at=datetime.combine(day, at, context.zone)))
+    return SetReminder(title=title, remind_at=datetime.combine(day, at, context.zone))
 
 
-def _move(when: When, context: Context) -> Understanding:
+def _move(when: When, context: Context) -> Proposal | str:
     event = _match_event(when.rest, context.events)
     if event is None:
-        return Understanding(reply="Which event do you mean? Use a name from your calendar.")
+        return "Which event do you mean? Use a name from your calendar."
     if when.day is None and when.at is None:
-        return Understanding(reply=f"When should I move “{event.title}” to?")
+        return f"When should I move “{event.title}” to?"
     current = event.starts_at.astimezone(context.zone)
     target = datetime.combine(when.day or current.date(), when.at or current.time(), context.zone)
-    return _offer(ProposeMoveEvent(event_id=event.id, new_starts_at=target))
+    return ProposeMoveEvent(event_id=event.id, new_starts_at=target)
 
 
 def _match_event(text: str, events: tuple[EventRef, ...]) -> EventRef | None:

@@ -50,7 +50,7 @@ async def speak(client: AsyncClient, audio: bytes, client_id: str | None = None)
 async def test_speech_only_proposes(client: AsyncClient, transcriber: FakeTranscriber) -> None:
     body: dict[str, Any] = (await speak(client, recording())).json()
     assert body["text"] == transcriber.text
-    assert body["action"]["status"] == "pending"
+    assert body["actions"][0]["status"] == "pending"
     assert (await planner(client))["tasks"] == []
 
 
@@ -70,7 +70,7 @@ async def test_silence_is_not_shown_but_counts_towards_the_limit(
     transcriber.text = ""
     settings.messages_per_hour = 1
     body = (await speak(client, recording())).json()
-    assert (body["text"], body["action"]) == ("", None)
+    assert (body["text"], body["actions"]) == ("", [])
     assert (await client.get("/v1/messages")).json() == []
     assert (await speak(client, recording())).status_code == 429
     assert transcriber.calls == 1

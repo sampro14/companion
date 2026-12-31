@@ -23,7 +23,12 @@ logger = logging.getLogger(__name__)
 
 
 async def propose(
-    db: AsyncSession, user_id: uuid.UUID, proposal: Proposal, now: datetime, settings: Settings
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    proposal: Proposal,
+    now: datetime,
+    settings: Settings,
+    position: int = 0,
 ) -> Action:
     """Store a proposal as pending. The caller commits."""
     pending = await db.scalar(
@@ -44,6 +49,7 @@ async def propose(
         id=uuid.uuid4(),
         user_id=user_id,
         kind=payload.kind,
+        position=position,
         payload=payload.model_dump(mode="json"),
         created_at=now,
         expires_at=now + timedelta(hours=settings.action_ttl_hours),

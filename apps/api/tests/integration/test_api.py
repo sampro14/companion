@@ -59,7 +59,7 @@ async def test_deleting_a_session_removes_all_its_data(app: FastAPI, client: Asy
 
 async def test_past_times_are_refused_with_a_reason(client: AsyncClient) -> None:
     message = await say(client, "Remind me to stretch today at 9 am")
-    assert message["action"] is None
+    assert message["actions"] == []
     assert message["reply"] == "That time has already passed."
 
 
@@ -85,5 +85,5 @@ async def test_pending_limit(settings: Settings, client: AsyncClient) -> None:
     settings.max_pending_actions = 1
     await say(client, "Add a task: one")
     message = await say(client, "Add a task: two")
-    assert message["action"] is None
+    assert message["actions"] == []
     assert (await planner(client))["tasks"] == []

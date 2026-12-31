@@ -96,8 +96,7 @@ async def say(client: AsyncClient, text: str) -> dict[str, Any]:
 
 
 async def propose(client: AsyncClient, text: str) -> str:
-    action = (await say(client, text))["action"]
-    assert action is not None
+    [action] = (await say(client, text))["actions"]
     action_id: str = action["id"]
     return action_id
 

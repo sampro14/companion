@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from companion.actions.models import Action
@@ -25,9 +27,10 @@ class Message(Base):
     text: Mapped[str] = mapped_column(Text)
     reply: Mapped[str] = mapped_column(Text)
     engine: Mapped[str] = mapped_column(String(64))
-    action_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("actions.id", ondelete="SET NULL")
-    )
+    # What was checked on the way: [{"text": ..., "important": ...}]
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
-    action: Mapped[Action | None] = relationship(lazy="selectin")
+    actions: Mapped[list[Action]] = relationship(
+        order_by=Action.position, lazy="selectin", passive_deletes=True
+    )

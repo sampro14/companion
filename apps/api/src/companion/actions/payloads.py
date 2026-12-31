@@ -9,6 +9,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 # "companion" is the built-in calendar.
 Calendar = Literal["companion", "google"]
+AllowClash = Annotated[
+    bool, Field(description="Only true if the user said to keep this time despite a clash.")
+]
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
@@ -32,12 +35,14 @@ class ProposeCreateEvent(_Payload):
     title: Title
     starts_at: AwareDatetime
     duration_minutes: int = Field(default=30, ge=5, le=1440)
+    allow_clash: AllowClash = False
 
 
 class CreateEvent(ProposeCreateEvent):
-    """An event as stored: the server adds which calendar it will go to."""
+    """An event as stored: the server adds which calendar it goes to and what it overlaps."""
 
     calendar: Calendar = "companion"
+    clashes_with: tuple[str, ...] = ()
 
 
 class SetReminder(_Payload):
@@ -62,6 +67,7 @@ class ProposeMoveEvent(_Payload):
     kind: Literal["move_event"] = "move_event"
     event_id: uuid.UUID
     new_starts_at: AwareDatetime
+    allow_clash: AllowClash = False
 
 
 class MoveEvent(ProposeMoveEvent):
@@ -70,6 +76,7 @@ class MoveEvent(ProposeMoveEvent):
     event_title: Title
     current_starts_at: AwareDatetime
     calendar: Calendar = "companion"
+    clashes_with: tuple[str, ...] = ()
 
 
 # What a model may ask for.
